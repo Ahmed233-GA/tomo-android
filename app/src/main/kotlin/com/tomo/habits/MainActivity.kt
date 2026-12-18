@@ -93,6 +93,7 @@ import com.tomo.habits.feature.today.TodayScreen
 import com.tomo.habits.widget.EXTRA_OPEN_QUICK_FOCUS
 import com.tomo.habits.widget.refreshTomoWidgets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -249,6 +250,72 @@ private fun TomoRootScreen(
 
     var settingsStatusMessage by remember { mutableStateOf<String?>(null) }
     var pendingUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var initialCloudPullDone by remember(cloudSession.userId) { mutableStateOf(!cloudSession.isSignedIn) }
+    var suppressNextAutoPush by remember { mutableStateOf(false) }
+
+    // 2-Way MCP & Cloud Auto-Pull on launch when signed in
+    LaunchedEffect(cloudSession.isSignedIn, cloudSession.userId) {
+        if (!cloudSession.isSignedIn) {
+            initialCloudPullDone = true
+            return@LaunchedEffect
+        }
+        val activeSession = container.cloudSyncManager.refreshSession(cloudSession)
+            .onSuccess { refreshed -> container.settingsRepository.saveCloudSession(refreshed) }
+            .getOrDefault(cloudSession)
+
+        container.cloudSyncManager.downloadBackupWithTimestamp(activeSession)
+            .onSuccess { (payload, remoteUpdatedAtMs) ->
+                if (remoteUpdatedAtMs > activeSession.lastSyncedEpochMs) {
+                    suppressNextAutoPush = true
+                    withContext(Dispatchers.IO) {
+                        val restored = BackupSerializer.importSnapshotFull(payload)
+                        container.habitRepository.replaceAllFromBackup(
+                            habits = restored.habits,
+                            entries = restored.entries,
+                            reminders = restored.reminders,
+                            focusSessions = restored.focusSessions
+                        )
+                        container.reminderScheduler.rescheduleAllEnabled(container.habitRepository)
+                        refreshTomoWidgets(context)
+                    }
+                    container.settingsRepository.saveCloudSession(
+                        activeSession.copy(lastSyncedEpochMs = remoteUpdatedAtMs)
+                    )
+                }
+            }
+        initialCloudPullDone = true
+    }
+
+    // 2-Way MCP & Cloud Debounced Auto-Push whenever local habits/entries/focus change
+    LaunchedEffect(
+        cloudSession.isSignedIn,
+        initialCloudPullDone,
+        habits,
+        allEntries,
+        allReminders,
+        focusSessions
+    ) {
+        if (!cloudSession.isSignedIn || !initialCloudPullDone) return@LaunchedEffect
+        if (suppressNextAutoPush) {
+            suppressNextAutoPush = false
+            return@LaunchedEffect
+        }
+        delay(2_500L)
+        val raw = withContext(Dispatchers.IO) {
+            BackupSerializer.exportJson(
+                habits = container.habitRepository.getAllHabitsOnce(),
+                entries = container.habitRepository.getAllEntriesOnce(),
+                reminders = container.habitRepository.getAllRemindersOnce(),
+                focusSessions = container.habitRepository.getAllFocusSessionsOnce()
+            )
+        }
+        container.cloudSyncManager.uploadBackup(cloudSession, raw)
+            .onSuccess { ts ->
+                container.settingsRepository.saveCloudSession(
+                    cloudSession.copy(lastSyncedEpochMs = ts)
+                )
+            }
+    }
 
     fun refreshCalendarData() {
         hasReadCal = container.calendarSyncManager.hasReadPermission()
@@ -364,7 +431,8 @@ private fun TomoRootScreen(
                         val payload = BackupSerializer.exportJson(
                             habits = container.habitRepository.getAllHabitsOnce(),
                             entries = container.habitRepository.getAllEntriesOnce(),
-                            reminders = container.habitRepository.getAllRemindersOnce()
+                            reminders = container.habitRepository.getAllRemindersOnce(),
+                            focusSessions = container.habitRepository.getAllFocusSessionsOnce()
                         )
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(payload.toByteArray(Charsets.UTF_8))
@@ -408,11 +476,16 @@ private fun TomoRootScreen(
                     runCatching {
                         val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
                             ?: error("Cannot read selected file")
-                        val (h, e, r) = BackupSerializer.importJson(raw)
-                        container.habitRepository.replaceAllFromBackup(h, e, r)
+                        val restored = BackupSerializer.importSnapshotFull(raw)
+                        container.habitRepository.replaceAllFromBackup(
+                            habits = restored.habits,
+                            entries = restored.entries,
+                            reminders = restored.reminders,
+                            focusSessions = restored.focusSessions
+                        )
                         container.reminderScheduler.rescheduleAllEnabled(container.habitRepository)
                         refreshTomoWidgets(context)
-                        "Restored ${h.size} habits and ${e.size} entries."
+                        "Restored ${restored.habits.size} habits and ${restored.entries.size} entries."
                     }.getOrElse { "Restore failed: ${it.message}" }
                 }
                 settingsStatusMessage = msg
@@ -881,7 +954,8 @@ private fun TomoRootScreen(
                                     BackupSerializer.exportJson(
                                         habits = container.habitRepository.getAllHabitsOnce(),
                                         entries = container.habitRepository.getAllEntriesOnce(),
-                                        reminders = container.habitRepository.getAllRemindersOnce()
+                                        reminders = container.habitRepository.getAllRemindersOnce(),
+                                        focusSessions = container.habitRepository.getAllFocusSessionsOnce()
                                     )
                                 }
                                 container.cloudSyncManager.uploadBackup(cloudSession, raw)
@@ -898,15 +972,24 @@ private fun TomoRootScreen(
                         },
                         onCloudDownload = {
                             scope.launch {
-                                container.cloudSyncManager.downloadBackup(cloudSession)
-                                    .onSuccess { payload ->
+                                container.cloudSyncManager.downloadBackupWithTimestamp(cloudSession)
+                                    .onSuccess { (payload, remoteTs) ->
+                                        suppressNextAutoPush = true
                                         withContext(Dispatchers.IO) {
-                                            val (h, e, r) = BackupSerializer.importJson(payload)
-                                            container.habitRepository.replaceAllFromBackup(h, e, r)
+                                            val restored = BackupSerializer.importSnapshotFull(payload)
+                                            container.habitRepository.replaceAllFromBackup(
+                                                habits = restored.habits,
+                                                entries = restored.entries,
+                                                reminders = restored.reminders,
+                                                focusSessions = restored.focusSessions
+                                            )
                                             container.reminderScheduler.rescheduleAllEnabled(container.habitRepository)
                                             refreshTomoWidgets(context)
                                         }
-                                        settingsStatusMessage = "Cloud backup restored to device."
+                                        container.settingsRepository.saveCloudSession(
+                                            cloudSession.copy(lastSyncedEpochMs = remoteTs.coerceAtLeast(System.currentTimeMillis()))
+                                        )
+                                        settingsStatusMessage = "Cloud backup synced to device."
                                     }
                                     .onFailure { err ->
                                         settingsStatusMessage = "Cloud restore failed: ${err.message}"

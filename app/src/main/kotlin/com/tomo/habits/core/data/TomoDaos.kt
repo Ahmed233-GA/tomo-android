@@ -121,6 +121,9 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions ORDER BY startTimeMillis DESC")
     fun observeAllSessions(): Flow<List<FocusSessionEntity>>
 
+    @Query("SELECT * FROM focus_sessions ORDER BY startTimeMillis DESC")
+    suspend fun getAllSessionsOnce(): List<FocusSessionEntity>
+
     @Query("SELECT * FROM focus_sessions WHERE habitId = :habitId ORDER BY startTimeMillis DESC")
     fun observeSessionsForHabit(habitId: Long): Flow<List<FocusSessionEntity>>
 

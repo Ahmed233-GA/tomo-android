@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tomo-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    // Public Supabase project URL & publishable anon key (same as Tomo Android app).
+    // Row Level Security protects every user's data using their own Supabase JWT.
+    "TOMO_SUPABASE_URL": "https://uhnqtcfxinvgdgdhiioo.supabase.co",
+    "TOMO_SUPABASE_ANON_KEY": "sb_publishable_mQK1Ji3zNyb1Xzw_ja81qw_31ogf4j4"
+  }
+  // Required Cloudflare Secret (never commit):
+  //   TOMO_OAUTH_SECRET — 32+ random bytes (base64/hex) used to AES-256-GCM encrypt OAuth codes & tokens.
+}

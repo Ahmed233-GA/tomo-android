@@ -1,6 +1,8 @@
 package com.tomo.habits.core.data
 
 import com.tomo.habits.core.domain.EntryStatus
+import com.tomo.habits.core.domain.FocusMode
+import com.tomo.habits.core.domain.FocusSession
 import com.tomo.habits.core.domain.Habit
 import com.tomo.habits.core.domain.HabitEntry
 import com.tomo.habits.core.domain.HabitLogType
@@ -12,11 +14,32 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class TomoBackupSnapshot(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val habits: List<BackupHabit> = emptyList(),
     val entries: List<BackupEntry> = emptyList(),
-    val reminders: List<BackupReminder> = emptyList()
+    val reminders: List<BackupReminder> = emptyList(),
+    val focusSessions: List<BackupFocusSession> = emptyList()
+)
+
+@Serializable
+data class BackupFocusSession(
+    val id: Long = 0L,
+    val habitId: Long? = null,
+    val habitName: String = "Deep Focus",
+    val mode: String = FocusMode.POMODORO.name,
+    val startTimeMillis: Long = 0L,
+    val endTimeMillis: Long = 0L,
+    val durationMinutes: Int = 0,
+    val autoLoggedHabit: Boolean = false,
+    val note: String = ""
+)
+
+data class RestoredTomoSnapshot(
+    val habits: List<Habit>,
+    val entries: List<HabitEntry>,
+    val reminders: List<HabitReminder>,
+    val focusSessions: List<FocusSession>
 )
 
 @Serializable
@@ -71,7 +94,8 @@ object BackupSerializer {
     fun exportJson(
         habits: List<Habit>,
         entries: List<HabitEntry>,
-        reminders: List<HabitReminder>
+        reminders: List<HabitReminder>,
+        focusSessions: List<FocusSession> = emptyList()
     ): String {
         val snapshot = TomoBackupSnapshot(
             habits = habits.map {
@@ -114,12 +138,25 @@ object BackupSerializer {
                     daysOfWeekMask = it.daysOfWeekMask,
                     isEnabled = it.isEnabled
                 )
+            },
+            focusSessions = focusSessions.map {
+                BackupFocusSession(
+                    id = it.id,
+                    habitId = it.habitId,
+                    habitName = it.habitName,
+                    mode = it.mode.name,
+                    startTimeMillis = it.startTimeMillis,
+                    endTimeMillis = it.endTimeMillis,
+                    durationMinutes = it.durationMinutes,
+                    autoLoggedHabit = it.autoLoggedHabit,
+                    note = it.note
+                )
             }
         )
         return json.encodeToString(snapshot)
     }
 
-    fun importJson(rawJson: String): Triple<List<Habit>, List<HabitEntry>, List<HabitReminder>> {
+    fun importSnapshotFull(rawJson: String): RestoredTomoSnapshot {
         val snapshot = json.decodeFromString<TomoBackupSnapshot>(rawJson)
         val habits = snapshot.habits.map {
             Habit(
@@ -162,7 +199,25 @@ object BackupSerializer {
                 isEnabled = it.isEnabled
             )
         }
-        return Triple(habits, entries, reminders)
+        val sessions = snapshot.focusSessions.map {
+            FocusSession(
+                id = it.id,
+                habitId = it.habitId,
+                habitName = it.habitName,
+                mode = runCatching { FocusMode.valueOf(it.mode) }.getOrDefault(FocusMode.POMODORO),
+                startTimeMillis = it.startTimeMillis,
+                endTimeMillis = it.endTimeMillis,
+                durationMinutes = it.durationMinutes,
+                autoLoggedHabit = it.autoLoggedHabit,
+                note = it.note
+            )
+        }
+        return RestoredTomoSnapshot(habits, entries, reminders, sessions)
+    }
+
+    fun importJson(rawJson: String): Triple<List<Habit>, List<HabitEntry>, List<HabitReminder>> {
+        val full = importSnapshotFull(rawJson)
+        return Triple(full.habits, full.entries, full.reminders)
     }
 
     fun exportCsv(habits: List<Habit>, entries: List<HabitEntry>): String {

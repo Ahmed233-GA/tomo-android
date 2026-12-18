@@ -20,6 +20,15 @@ Thumbs.db
 *.keystore
 google-services.json
 
+# MCP server Node dependencies (rebuild via npm install && npm run build)
+mcp-server/node_modules/
+mcp-server/dist/
+mcp-remote/node_modules/
+mcp-remote/dist/
+mcp-remote/.wrangler/
+.dev.vars
+.env
+
 # Private development & design workspace artifacts (kept locally only)
 .stitch/
 brand/

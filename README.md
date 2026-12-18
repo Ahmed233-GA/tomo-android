@@ -11,7 +11,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3%20%7C%20Compose-5A606A?style=for-the-badge&logo=kotlin&logoColor=white)](#tech-stack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-5A606A?style=for-the-badge)](LICENSE)
 
-[**Download Latest APK (v1.1.0)**](https://github.com/Ahmed233-GA/tomo-android/releases/latest) · [**Screenshots**](#screenshots) · [**Features**](#key-features) · [**Build From Source**](#build-from-source)
+[**Download Latest APK (v1.1.1)**](https://github.com/Ahmed233-GA/tomo-android/releases/latest) · [**1-Link AI MCP**](#connect-to-any-ai-assistant-remote-mcp) · [**Screenshots**](#screenshots) · [**Features**](#key-features) · [**Build From Source**](#build-from-source)
 
 </div>
 
@@ -19,11 +19,29 @@
 
 ## Quick Install (Android 8.0+)
 
-1. Tap [**Download Latest APK**](https://github.com/Ahmed233-GA/tomo-android/releases/latest) and download **`Tomo-v1.1.0.apk`**.
+1. Tap [**Download Latest APK**](https://github.com/Ahmed233-GA/tomo-android/releases/latest) and download **`Tomo-v1.1.1.apk`**.
 2. Open the APK on your Android phone and tap **Install**.
 3. Open **Tomo** — works **100% offline** out of the box (no forced sign-in).
 
 > **Automatic Update Alerts:** Whenever a new update or patch is published to GitHub Releases, Tomo automatically notifies you on your phone and shows a clean in-app **Update Now** prompt. Your habits, focus sessions, and settings stay safely preserved across updates.
+
+---
+
+## Connect to Any AI Assistant (Remote MCP)
+
+Control Tomo directly from **Antigravity**, **Claude**, **ChatGPT**, **Cursor**, or any MCP-compatible AI tool with **one single link** (OAuth 2.1 browser sign-in — no JSON passwords, no local install required):
+
+```text
+https://tomo-mcp.tomo-habits.workers.dev/mcp
+```
+
+### 3-Step Setup
+1. **Enable Cloud Sync in Tomo Android:** Open **Settings → Cloud Sync** and sign in (or create a free account). You can also tap **Copy MCP Link** right inside **Settings → AI Assistant (Remote MCP)**.
+2. **Paste the URL into your AI tool's Remote MCP settings:** `https://tomo-mcp.tomo-habits.workers.dev/mcp`
+3. **Sign in via Browser:** Your browser opens the **Sign in to Tomo** page. Enter your Tomo Cloud Sync email & password and click **Sign in & Authorize** — your AI assistant connects automatically and stays in 2-way sync with your phone!
+
+**10 Built-In AI Tools:**
+`tomo_get_today` · `tomo_list_habits` · `tomo_create_habit` · `tomo_update_habit` · `tomo_delete_habit` · `tomo_log_habit` · `tomo_unlog_habit` · `tomo_get_habit_stats` · `tomo_log_focus_session` · `tomo_get_focus_stats` (+ `tomo://today/summary` resource)
 
 ---
 

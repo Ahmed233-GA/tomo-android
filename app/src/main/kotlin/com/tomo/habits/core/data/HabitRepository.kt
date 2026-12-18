@@ -78,6 +78,9 @@ class HabitRepository(private val database: TomoDatabase) {
     suspend fun getAllRemindersOnce(): List<HabitReminder> =
         reminderDao.getAllRemindersOnce().map { it.toDomain() }
 
+    suspend fun getAllFocusSessionsOnce(): List<FocusSession> =
+        focusDao.getAllSessionsOnce().map { it.toDomain() }
+
     suspend fun getReminderById(reminderId: Long): HabitReminder? =
         reminderDao.getReminderById(reminderId)?.toDomain()
 
@@ -211,21 +214,26 @@ class HabitRepository(private val database: TomoDatabase) {
         }
     }
 
-    /** Replaces local database contents from a restored JSON backup snapshot. */
+    /** Replaces local database contents from a restored JSON / Cloud / MCP snapshot. */
     suspend fun replaceAllFromBackup(
         habits: List<Habit>,
         entries: List<HabitEntry>,
-        reminders: List<HabitReminder>
+        reminders: List<HabitReminder>,
+        focusSessions: List<FocusSession> = emptyList()
     ) {
         database.withTransaction {
             reminderDao.deleteAll()
             entryDao.deleteAll()
             habitDao.deleteAll()
+            focusDao.deleteAll()
             for (h in habits) {
                 habitDao.insert(h.toEntity())
             }
             entryDao.upsertAll(entries.map { it.toEntity() })
             reminderDao.insertAll(reminders.map { it.toEntity() })
+            for (s in focusSessions) {
+                focusDao.insert(s.toEntity())
+            }
         }
     }
 }

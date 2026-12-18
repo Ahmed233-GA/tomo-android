@@ -208,7 +208,13 @@ class EmailCloudSyncManager {
         }
     }
 
-    suspend fun downloadBackup(session: CloudAccountSession): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun downloadBackup(session: CloudAccountSession): Result<String> =
+        downloadBackupWithTimestamp(session).map { it.first }
+
+    /** Downloads latest cloud backup along with its server updated_at_ms (used for 2-way MCP Auto-Sync). */
+    suspend fun downloadBackupWithTimestamp(
+        session: CloudAccountSession
+    ): Result<Pair<String, Long>> = withContext(Dispatchers.IO) {
         runCatching {
             require(session.isSignedIn) { "Sign in with email first" }
             val cleanUrl = validateServerUrl(session.serverUrl)
@@ -224,8 +230,10 @@ class EmailCloudSyncManager {
             val arr: JsonArray = json.parseToJsonElement(response).jsonArray
             require(arr.isNotEmpty()) { "No cloud backup found yet for ${session.email}" }
             val row: JsonObject = arr.first().jsonObject
-            row["payload"]?.jsonPrimitive?.content
+            val payload = row["payload"]?.jsonPrimitive?.content
                 ?: error("Cloud backup payload is empty")
+            val updatedAt = row["updated_at_ms"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+            payload to updatedAt
         }
     }
 

@@ -1,5 +1,8 @@
 package com.tomo.habits.feature.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -47,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,10 +83,13 @@ import com.tomo.habits.core.ui.theme.TomoSansFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
 import com.tomo.habits.feature.reminders.NotificationChannels
 import com.tomo.habits.feature.reminders.TomoNotificationSounds
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private const val TOMO_REMOTE_MCP_URL = "https://tomo-mcp.tomo-habits.workers.dev/mcp"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,6 +130,14 @@ fun SettingsScreen(
 
     var showSoundPickerSheet by remember { mutableStateOf(false) }
     var showArchivedHabitsSheet by remember { mutableStateOf(false) }
+    var mcpLinkCopied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(mcpLinkCopied) {
+        if (mcpLinkCopied) {
+            delay(2_200L)
+            mcpLinkCopied = false
+        }
+    }
 
     val handleToggleHaptics: (Boolean) -> Unit = { enabled ->
         onToggleHaptics(enabled)
@@ -477,6 +492,83 @@ fun SettingsScreen(
                             onClick = onOpenSignIn,
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        // Section 3B — AI ASSISTANT (REMOTE MCP)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TomoSectionHeader(title = "AI Assistant (Remote MCP)")
+            TomoCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "1-Link MCP Server",
+                            color = c.inkPrimary,
+                            fontFamily = TomoSansFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TomoMonoBadge(text = "OAuth 2.1", highlighted = true)
+                    }
+                    Text(
+                        text = "Paste this URL into Antigravity, Claude, ChatGPT, or Cursor, then sign in with your Tomo Cloud Sync account to manage habits and focus sessions from any AI assistant.",
+                        color = c.inkMuted,
+                        fontFamily = TomoSansFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.recessed)
+                            .border(1.dp, c.hairline, RoundedCornerShape(10.dp))
+                            .clickable {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText("Tomo Remote MCP URL", TOMO_REMOTE_MCP_URL)
+                                )
+                                mcpLinkCopied = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = TOMO_REMOTE_MCP_URL,
+                            color = c.inkPrimary,
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TomoPrimaryPillButton(
+                            text = if (mcpLinkCopied) "Copied ✓" else "Copy MCP Link",
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText("Tomo Remote MCP URL", TOMO_REMOTE_MCP_URL)
+                                )
+                                mcpLinkCopied = true
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        )
+                        if (!cloudSession.isSignedIn) {
+                            TomoOutlinePillButton(
+                                text = "Sign In to Cloud Sync",
+                                onClick = onOpenSignIn,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
                     }
                 }
             }
