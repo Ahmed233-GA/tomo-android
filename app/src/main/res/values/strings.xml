@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tomo</string>
+    <string name="widget_description">Today\'s habits &amp; next free calendar gap at a glance.</string>
+    <string name="widget_focus_description">Quick 25m focus timer &amp; today\'s focus minutes.</string>
+    <string name="widget_pinned_habit_description">Pinned habit streak, strength &amp; 48-day mini grid.</string>
+</resources>

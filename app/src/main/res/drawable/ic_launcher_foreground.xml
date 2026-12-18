@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Locked App Icon #4: Day Clock Arc + Checkmark (Tomo 3B Tactile Monochrome Utility) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Main monochrome 3/4 clock ring (3 o'clock clockwise around to 12 o'clock) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M80,54 A26,26 0 1,1 54,28"
+        android:strokeWidth="4.6"
+        android:strokeColor="#141619"
+        android:strokeLineCap="butt" />
+
+    <!-- 4 inward cardinal ticks (12, 3, 6, 9 o'clock) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28 L54,35 M80,54 L73,54 M54,80 L54,73 M28,54 L35,54"
+        android:strokeWidth="4.2"
+        android:strokeColor="#141619"
+        android:strokeLineCap="butt" />
+
+    <!-- Open upper-right quadrant replaced by Swiss Vermilion (#C93B1D) time-gap arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59.2,28.5 A26,26 0 0,1 79.5,48.8"
+        android:strokeWidth="4.6"
+        android:strokeColor="#C93B1D"
+        android:strokeLineCap="butt" />
+
+    <!-- Centered bold Swiss Vermilion checkmark -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,54.5 L51.5,62 L65.5,46"
+        android:strokeWidth="5.0"
+        android:strokeColor="#C93B1D"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

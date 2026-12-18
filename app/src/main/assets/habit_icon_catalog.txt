@@ -1,0 +1,1763 @@
+﻿Work|AccessAlarm|work code programming developer job focus productivity
+Work|AccessAlarms|work code programming developer job focus productivity
+Health|Accessibility|health sleep medicine doctor heart wellness care
+Health|AccessibilityNew|health sleep medicine doctor heart wellness care
+General|Accessible|
+General|AccessibleForward|
+General|AccessTime|
+General|AccessTimeFilled|
+Finance|AccountBalance|money finance budget save savings invest spend
+Finance|AccountBalanceWallet|money finance budget save savings invest spend
+General|AccountTree|
+General|AcUnit|
+General|Adb|
+Work|AddAlarm|work code programming developer job focus productivity
+General|AddAlert|
+Creative|AddAPhoto|art music draw paint photo video game hobby creative
+General|AddBox|
+Work|AddBusiness|work code programming developer job focus productivity
+General|AddCard|
+General|Addchart|
+General|AddCircleOutline|
+General|AddComment|
+Home|AddHome|home clean chores house room pets family
+Work|AddHomeWork|work code programming developer job focus productivity
+Social|AddIcCall|social friends family call chat love kind
+General|AddLink|
+Travel|AddLocation|travel trip car commute flight walk outdoors
+Travel|AddLocationAlt|travel trip car commute flight walk outdoors
+General|AddModerator|
+Creative|AddPhotoAlternate|art music draw paint photo video game hobby creative
+General|AddReaction|
+General|AddRoad|
+Finance|AddShoppingCart|money finance budget save savings invest spend
+Work|AddTask|work code programming developer job focus productivity
+General|AddToDrive|
+Home|AddToHomeScreen|home clean chores house room pets family
+Creative|AddToPhotos|art music draw paint photo video game hobby creative
+General|AddToQueue|
+General|Adjust|
+General|AdminPanelSettings|
+General|AdUnits|
+General|Agriculture|
+Mind & Faith|Air|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Airlines|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatFlat|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatFlatAngled|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatIndividualSuite|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatLegroomExtra|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatLegroomNormal|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatLegroomReduced|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatReclineExtra|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineSeatReclineNormal|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirlineStops|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirplanemodeActive|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirplanemodeInactive|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirplaneTicket|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AirportShuttle|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Work|Alarm|work code programming developer job focus productivity
+Work|AlarmAdd|work code programming developer job focus productivity
+Work|AlarmOff|work code programming developer job focus productivity
+Work|AlarmOn|work code programming developer job focus productivity
+Creative|Album|art music draw paint photo video game hobby creative
+General|AlignHorizontalCenter|
+General|AlignHorizontalLeft|
+General|AlignHorizontalRight|
+General|AlignVerticalBottom|
+General|AlignVerticalCenter|
+General|AlignVerticalTop|
+General|AllInbox|
+General|AllInclusive|
+General|AllOut|
+Social|AlternateEmail|social friends family call chat love kind
+General|AltRoute|
+General|AmpStories|
+Work|Analytics|work code programming developer job focus productivity
+General|Anchor|
+General|Android|
+General|Animation|
+General|Announcement|
+General|Aod|
+Home|Apartment|home clean chores house room pets family
+Work|Api|work code programming developer job focus productivity
+Home|AppBlocking|home clean chores house room pets family
+General|AppRegistration|
+General|Approval|
+General|Apps|
+General|AppSettingsAlt|
+General|AppShortcut|
+General|AppsOutage|
+Study|Architecture|study university lecture exam notes reading learn
+General|Archive|
+General|AreaChart|
+Study|Article|study university lecture exam notes reading learn
+General|ArtTrack|
+General|AspectRatio|
+General|Assessment|
+Study|Assignment|study university lecture exam notes reading learn
+Study|AssignmentInd|study university lecture exam notes reading learn
+Study|AssignmentLate|study university lecture exam notes reading learn
+Study|AssignmentReturn|study university lecture exam notes reading learn
+Study|AssignmentReturned|study university lecture exam notes reading learn
+Study|AssignmentTurnedIn|study university lecture exam notes reading learn
+General|Assistant|
+General|AssistantDirection|
+Creative|AssistantPhoto|art music draw paint photo video game hobby creative
+Fitness|AssistWalker|gym workout exercise sport cardio training
+Work|AssuredWorkload|work code programming developer job focus productivity
+General|Atm|
+Social|AttachEmail|social friends family call chat love kind
+General|AttachFile|
+General|Attachment|
+Finance|AttachMoney|money finance budget save savings invest spend
+Travel|Attractions|travel trip car commute flight walk outdoors
+General|Attribution|
+Creative|AudioFile|art music draw paint photo video game hobby creative
+Creative|Audiotrack|art music draw paint photo video game hobby creative
+Mind & Faith|AutoAwesome|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AutoAwesomeMosaic|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|AutoAwesomeMotion|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Home|AutoDelete|home clean chores house room pets family
+Creative|AutoFixHigh|art music draw paint photo video game hobby creative
+Creative|AutoFixNormal|art music draw paint photo video game hobby creative
+Creative|AutoFixOff|art music draw paint photo video game hobby creative
+General|AutofpsSelect|
+General|AutoGraph|
+General|AutoMode|
+General|Autorenew|
+Study|AutoStories|study university lecture exam notes reading learn
+Work|AvTimer|work code programming developer job focus productivity
+General|BabyChangingStation|
+Social|BackHand|social friends family call chat love kind
+Study|Backpack|study university lecture exam notes reading learn
+Health|Backspace|health sleep medicine doctor heart wellness care
+General|Backup|
+Home|BackupTable|home clean chores house room pets family
+Work|Badge|work code programming developer job focus productivity
+Food|BakeryDining|food water drink coffee meal nutrition diet cook
+General|Balance|
+General|Balcony|
+General|Ballot|
+Finance|BarChart|money finance budget save savings invest spend
+General|BatchPrediction|
+General|Bathroom|
+Health|Bathtub|health sleep medicine doctor heart wellness care
+General|BatteryAlert|
+General|BatteryChargingFull|
+General|BatteryFull|
+General|BatterySaver|
+General|BatteryStd|
+General|BatteryUnknown|
+Mind & Faith|BeachAccess|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Home|Bed|home clean chores house room pets family
+Home|BedroomBaby|home clean chores house room pets family
+Home|BedroomChild|home clean chores house room pets family
+Home|BedroomParent|home clean chores house room pets family
+Health|Bedtime|health sleep medicine doctor heart wellness care
+Health|BedtimeOff|health sleep medicine doctor heart wellness care
+General|Beenhere|
+Food|Bento|food water drink coffee meal nutrition diet cook
+Fitness|BikeScooter|gym workout exercise sport cardio training
+Study|Biotech|study university lecture exam notes reading learn
+Food|Blender|food water drink coffee meal nutrition diet cook
+General|Blind|
+General|Blinds|
+General|BlindsClosed|
+Home|Block|home clean chores house room pets family
+Health|Bloodtype|health sleep medicine doctor heart wellness care
+General|BlurCircular|
+General|BlurLinear|
+Quit|BlurOff|quit stop avoid no smoking alcohol sugar phone detox
+General|BlurOn|
+General|Bolt|
+Study|Book|study university lecture exam notes reading learn
+Study|Bookmark|study university lecture exam notes reading learn
+Study|BookmarkAdd|study university lecture exam notes reading learn
+Study|BookmarkAdded|study university lecture exam notes reading learn
+Study|BookmarkBorder|study university lecture exam notes reading learn
+Study|BookmarkRemove|study university lecture exam notes reading learn
+Study|Bookmarks|study university lecture exam notes reading learn
+Study|BookOnline|study university lecture exam notes reading learn
+General|Boy|
+Health|BrandingWatermark|health sleep medicine doctor heart wellness care
+Food|BreakfastDining|food water drink coffee meal nutrition diet cook
+Mind & Faith|Brightness1|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Brightness2|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Brightness3|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Brightness4|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Brightness5|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Brightness6|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Brightness7|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|BrightnessAuto|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|BrightnessHigh|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|BrightnessLow|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|BrightnessMedium|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Home|BroadcastOnHome|home clean chores house room pets family
+Social|BroadcastOnPersonal|social friends family call chat love kind
+General|BrokenImage|
+General|BrowseGallery|
+Social|BrowserNotSupported|social friends family call chat love kind
+General|BrowserUpdated|
+Fitness|BrunchDining|gym workout exercise sport cardio training
+Creative|Brush|art music draw paint photo video game hobby creative
+General|BubbleChart|
+Work|BugReport|work code programming developer job focus productivity
+Work|BuildCircle|work code programming developer job focus productivity
+General|Bungalow|
+General|BurstMode|
+General|BusAlert|
+Work|Business|work code programming developer job focus productivity
+Work|BusinessCenter|work code programming developer job focus productivity
+Home|Cabin|home clean chores house room pets family
+General|Cable|
+General|Cached|
+Food|Cake|food water drink coffee meal nutrition diet cook
+Study|Calculate|study university lecture exam notes reading learn
+General|CalendarMonth|
+General|CalendarToday|
+General|CalendarViewDay|
+General|CalendarViewMonth|
+General|CalendarViewWeek|
+Social|CallEnd|social friends family call chat love kind
+Social|CallMade|social friends family call chat love kind
+Social|CallMerge|social friends family call chat love kind
+Social|CallMissed|social friends family call chat love kind
+Social|CallMissedOutgoing|social friends family call chat love kind
+Social|CallReceived|social friends family call chat love kind
+Social|CallSplit|social friends family call chat love kind
+Social|CallToAction|social friends family call chat love kind
+Creative|Camera|art music draw paint photo video game hobby creative
+Creative|CameraAlt|art music draw paint photo video game hobby creative
+Creative|CameraEnhance|art music draw paint photo video game hobby creative
+Creative|CameraFront|art music draw paint photo video game hobby creative
+Home|CameraIndoor|home clean chores house room pets family
+Home|CameraOutdoor|home clean chores house room pets family
+Creative|CameraRear|art music draw paint photo video game hobby creative
+Creative|CameraRoll|art music draw paint photo video game hobby creative
+Creative|Cameraswitch|art music draw paint photo video game hobby creative
+Travel|Campaign|travel trip car commute flight walk outdoors
+Quit|Cancel|quit stop avoid no smoking alcohol sugar phone detox
+Work|CancelPresentation|work code programming developer job focus productivity
+Work|CancelScheduleSend|work code programming developer job focus productivity
+Mind & Faith|CandlestickChart|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|CarCrash|
+Finance|CardGiftcard|money finance budget save savings invest spend
+General|CardMembership|
+General|CardTravel|
+General|Carpenter|
+General|CarRental|
+Mind & Faith|CarRepair|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Work|Cases|work code programming developer job focus productivity
+Creative|Casino|art music draw paint photo video game hobby creative
+General|CatchingPokemon|
+General|Category|
+Creative|Celebration|art music draw paint photo video game hobby creative
+General|CellTower|
+General|CellWifi|
+General|CenterFocusStrong|
+General|CenterFocusWeak|
+Mind & Faith|Chair|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|ChairAlt|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Chalet|
+General|ChangeCircle|
+General|ChangeHistory|
+General|ChargingStation|
+Social|Chat|social friends family call chat love kind
+Social|ChatBubble|social friends family call chat love kind
+Social|ChatBubbleOutline|social friends family call chat love kind
+General|CheckCircleOutline|
+Work|Checklist|work code programming developer job focus productivity
+Work|ChecklistRtl|work code programming developer job focus productivity
+Home|Checkroom|home clean chores house room pets family
+Health|ChildCare|health sleep medicine doctor heart wellness care
+General|ChildFriendly|
+General|ChromeReaderMode|
+Mind & Faith|Church|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Circle|
+General|CircleNotifications|
+Study|Class|study university lecture exam notes reading learn
+Health|CleanHands|health sleep medicine doctor heart wellness care
+Home|CleaningServices|home clean chores house room pets family
+General|ClearAll|
+General|ClosedCaption|
+General|ClosedCaptionDisabled|
+Quit|ClosedCaptionOff|quit stop avoid no smoking alcohol sugar phone detox
+Work|Cloud|work code programming developer job focus productivity
+Work|CloudCircle|work code programming developer job focus productivity
+Work|CloudDone|work code programming developer job focus productivity
+Work|CloudDownload|work code programming developer job focus productivity
+Work|CloudOff|work code programming developer job focus productivity
+Work|CloudQueue|work code programming developer job focus productivity
+Work|CloudSync|work code programming developer job focus productivity
+Work|CloudUpload|work code programming developer job focus productivity
+General|Co2|
+Work|Code|work code programming developer job focus productivity
+Work|CodeOff|work code programming developer job focus productivity
+Food|Coffee|food water drink coffee meal nutrition diet cook
+Food|CoffeeMaker|food water drink coffee meal nutrition diet cook
+General|Collections|
+Study|CollectionsBookmark|study university lecture exam notes reading learn
+General|Colorize|
+Creative|ColorLens|art music draw paint photo video game hobby creative
+General|Comment|
+General|CommentBank|
+Quit|CommentsDisabled|quit stop avoid no smoking alcohol sugar phone detox
+General|Commit|
+Travel|Commute|travel trip car commute flight walk outdoors
+General|Compare|
+General|CompareArrows|
+Travel|CompassCalibration|travel trip car commute flight walk outdoors
+Mind & Faith|Compost|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Compress|
+Work|Computer|work code programming developer job focus productivity
+General|ConfirmationNumber|
+Mind & Faith|ConnectingAirports|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Social|ConnectWithoutContact|social friends family call chat love kind
+Work|Construction|work code programming developer job focus productivity
+Social|ContactEmergency|social friends family call chat love kind
+Social|Contactless|social friends family call chat love kind
+Social|ContactMail|social friends family call chat love kind
+Social|ContactPage|social friends family call chat love kind
+Social|ContactPhone|social friends family call chat love kind
+Social|Contacts|social friends family call chat love kind
+Social|ContactSupport|social friends family call chat love kind
+General|ContentCopy|
+General|ContentCut|
+General|ContentPaste|
+General|ContentPasteGo|
+Quit|ContentPasteOff|quit stop avoid no smoking alcohol sugar phone detox
+General|ContentPasteSearch|
+General|Contrast|
+Creative|ControlCamera|art music draw paint photo video game hobby creative
+General|ControlPoint|
+General|ControlPointDuplicate|
+Food|Cookie|food water drink coffee meal nutrition diet cook
+General|CoPresent|
+General|CopyAll|
+General|Copyright|
+General|Coronavirus|
+General|CorporateFare|
+Home|Cottage|home clean chores house room pets family
+General|Countertops|
+Creative|CreateNewFolder|art music draw paint photo video game hobby creative
+Finance|CreditCard|money finance budget save savings invest spend
+Finance|CreditCardOff|money finance budget save savings invest spend
+Creative|CreditScore|art music draw paint photo video game hobby creative
+General|Crib|
+General|CrisisAlert|
+Home|CrueltyFree|home clean chores house room pets family
+Finance|CurrencyBitcoin|money finance budget save savings invest spend
+Finance|CurrencyExchange|money finance budget save savings invest spend
+Finance|CurrencyFranc|money finance budget save savings invest spend
+Finance|CurrencyLira|money finance budget save savings invest spend
+Finance|CurrencyPound|money finance budget save savings invest spend
+Finance|CurrencyRuble|money finance budget save savings invest spend
+Finance|CurrencyRupee|money finance budget save savings invest spend
+Finance|CurrencyYen|money finance budget save savings invest spend
+Finance|CurrencyYuan|money finance budget save savings invest spend
+General|Curtains|
+General|CurtainsClosed|
+General|Cyclone|
+General|Dangerous|
+Mind & Faith|DarkMode|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Dashboard|
+General|DashboardCustomize|
+Work|DataArray|work code programming developer job focus productivity
+General|DataExploration|
+Work|DataObject|work code programming developer job focus productivity
+Quit|DataSaverOff|quit stop avoid no smoking alcohol sugar phone detox
+General|DataSaverOn|
+General|Dataset|
+General|DatasetLinked|
+General|DataThresholding|
+General|DataUsage|
+General|Deblur|
+General|Deck|
+General|Dehaze|
+Home|DeleteForever|home clean chores house room pets family
+Home|DeleteOutline|home clean chores house room pets family
+Home|DeleteSweep|home clean chores house room pets family
+General|DeliveryDining|
+General|DensityLarge|
+General|DensityMedium|
+General|DensitySmall|
+General|DepartureBoard|
+Study|Description|study university lecture exam notes reading learn
+General|Deselect|
+Work|DesignServices|work code programming developer job focus productivity
+Home|Desk|home clean chores house room pets family
+Work|DesktopAccessDisabled|work code programming developer job focus productivity
+Work|DesktopMac|work code programming developer job focus productivity
+Work|DesktopWindows|work code programming developer job focus productivity
+General|Details|
+Work|DeveloperBoard|work code programming developer job focus productivity
+Work|DeveloperBoardOff|work code programming developer job focus productivity
+Work|DeveloperMode|work code programming developer job focus productivity
+General|DeviceHub|
+General|Devices|
+General|DevicesFold|
+Health|DeviceThermostat|health sleep medicine doctor heart wellness care
+General|DeviceUnknown|
+General|DialerSip|
+General|Dialpad|
+Finance|Diamond|money finance budget save savings invest spend
+General|Difference|
+General|Dining|
+Food|DinnerDining|food water drink coffee meal nutrition diet cook
+General|Directions|
+Fitness|DirectionsBike|gym workout exercise sport cardio training
+Travel|DirectionsBoat|travel trip car commute flight walk outdoors
+Travel|DirectionsBoatFilled|travel trip car commute flight walk outdoors
+Travel|DirectionsBus|travel trip car commute flight walk outdoors
+Travel|DirectionsBusFilled|travel trip car commute flight walk outdoors
+Travel|DirectionsCar|travel trip car commute flight walk outdoors
+Travel|DirectionsCarFilled|travel trip car commute flight walk outdoors
+Quit|DirectionsOff|quit stop avoid no smoking alcohol sugar phone detox
+General|DirectionsRailway|
+General|DirectionsRailwayFilled|
+Fitness|DirectionsRun|gym workout exercise sport cardio training
+Travel|DirectionsSubway|travel trip car commute flight walk outdoors
+Travel|DirectionsSubwayFilled|travel trip car commute flight walk outdoors
+General|DirectionsTransit|
+General|DirectionsTransitFilled|
+Fitness|DirectionsWalk|gym workout exercise sport cardio training
+General|DirtyLens|
+General|DisabledByDefault|
+General|DisabledVisible|
+General|DiscFull|
+Finance|Discount|money finance budget save savings invest spend
+General|DisplaySettings|
+Mind & Faith|Diversity1|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Diversity2|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Diversity3|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Work|Dns|work code programming developer job focus productivity
+General|Dock|
+General|DocumentScanner|
+General|DoDisturb|
+General|DoDisturbAlt|
+Quit|DoDisturbOff|quit stop avoid no smoking alcohol sugar phone detox
+General|DoDisturbOn|
+General|Domain|
+General|DomainAdd|
+General|DomainDisabled|
+General|DomainVerification|
+General|DoneAll|
+General|DoneOutline|
+Quit|DoNotDisturb|quit stop avoid no smoking alcohol sugar phone detox
+Quit|DoNotDisturbAlt|quit stop avoid no smoking alcohol sugar phone detox
+Quit|DoNotDisturbOff|quit stop avoid no smoking alcohol sugar phone detox
+Quit|DoNotDisturbOn|quit stop avoid no smoking alcohol sugar phone detox
+Quit|DoNotDisturbOnTotalSilence|quit stop avoid no smoking alcohol sugar phone detox
+General|DoNotStep|
+General|DoNotTouch|
+General|DonutLarge|
+General|DonutSmall|
+Home|DoorBack|home clean chores house room pets family
+Home|Doorbell|home clean chores house room pets family
+Home|DoorFront|home clean chores house room pets family
+Home|DoorSliding|home clean chores house room pets family
+General|DoubleArrow|
+Fitness|DownhillSkiing|gym workout exercise sport cardio training
+General|Download|
+General|DownloadDone|
+General|DownloadForOffline|
+General|Downloading|
+General|Drafts|
+Study|Draw|study university lecture exam notes reading learn
+General|DriveEta|
+General|DriveFileMove|
+General|DriveFileMoveRtl|
+General|DriveFileRenameOutline|
+General|DriveFolderUpload|
+General|Dry|
+Home|DryCleaning|home clean chores house room pets family
+General|Duo|
+General|Dvr|
+Creative|DynamicFeed|art music draw paint photo video game hobby creative
+Creative|DynamicForm|art music draw paint photo video game hobby creative
+General|Earbuds|
+General|EarbudsBattery|
+General|East|
+Mind & Faith|Eco|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|EdgesensorHigh|
+General|EdgesensorLow|
+Creative|EditAttributes|art music draw paint photo video game hobby creative
+Creative|EditCalendar|art music draw paint photo video game hobby creative
+Creative|EditLocation|art music draw paint photo video game hobby creative
+Creative|EditLocationAlt|art music draw paint photo video game hobby creative
+Study|EditNote|study university lecture exam notes reading learn
+Creative|EditNotifications|art music draw paint photo video game hobby creative
+Creative|EditOff|art music draw paint photo video game hobby creative
+Creative|EditRoad|art music draw paint photo video game hobby creative
+Food|Egg|food water drink coffee meal nutrition diet cook
+Food|EggAlt|food water drink coffee meal nutrition diet cook
+General|Eject|
+Health|Elderly|health sleep medicine doctor heart wellness care
+Health|ElderlyWoman|health sleep medicine doctor heart wellness care
+Home|ElectricalServices|home clean chores house room pets family
+Fitness|ElectricBike|gym workout exercise sport cardio training
+General|ElectricBolt|
+Travel|ElectricCar|travel trip car commute flight walk outdoors
+General|ElectricMeter|
+General|ElectricMoped|
+General|ElectricRickshaw|
+General|ElectricScooter|
+General|Elevator|
+General|Emergency|
+Mind & Faith|EmergencyRecording|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Social|EmergencyShare|social friends family call chat love kind
+Social|EmojiEmotions|social friends family call chat love kind
+Fitness|EmojiEvents|gym workout exercise sport cardio training
+Social|EmojiFlags|social friends family call chat love kind
+Food|EmojiFoodBeverage|food water drink coffee meal nutrition diet cook
+Mind & Faith|EmojiNature|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Social|EmojiObjects|social friends family call chat love kind
+Social|EmojiPeople|social friends family call chat love kind
+Social|EmojiSymbols|social friends family call chat love kind
+Fitness|EmojiTransportation|gym workout exercise sport cardio training
+Mind & Faith|EnergySavingsLeaf|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Study|Engineering|study university lecture exam notes reading learn
+General|EnhancedEncryption|
+General|Equalizer|
+General|Error|
+General|ErrorOutline|
+General|Escalator|
+Quit|EscalatorWarning|quit stop avoid no smoking alcohol sugar phone detox
+Finance|Euro|money finance budget save savings invest spend
+Finance|EuroSymbol|money finance budget save savings invest spend
+Work|Event|work code programming developer job focus productivity
+Work|EventAvailable|work code programming developer job focus productivity
+Work|EventBusy|work code programming developer job focus productivity
+Study|EventNote|study university lecture exam notes reading learn
+Work|EventRepeat|work code programming developer job focus productivity
+Work|EventSeat|work code programming developer job focus productivity
+General|EvStation|
+General|Explicit|
+Travel|Explore|travel trip car commute flight walk outdoors
+Quit|ExploreOff|quit stop avoid no smoking alcohol sugar phone detox
+Creative|Extension|art music draw paint photo video game hobby creative
+Creative|ExtensionOff|art music draw paint photo video game hobby creative
+Health|Face2|health sleep medicine doctor heart wellness care
+Health|Face3|health sleep medicine doctor heart wellness care
+Health|Face4|health sleep medicine doctor heart wellness care
+Health|Face5|health sleep medicine doctor heart wellness care
+Health|Face6|health sleep medicine doctor heart wellness care
+Study|Facebook|study university lecture exam notes reading learn
+Health|FaceRetouchingNatural|health sleep medicine doctor heart wellness care
+Health|FaceRetouchingOff|health sleep medicine doctor heart wellness care
+Study|FactCheck|study university lecture exam notes reading learn
+General|Factory|
+Social|FamilyRestroom|social friends family call chat love kind
+Food|Fastfood|food water drink coffee meal nutrition diet cook
+General|FastForward|
+General|FastRewind|
+General|FeaturedPlayList|
+General|FeaturedVideo|
+General|Feed|
+General|Feedback|
+General|Female|
+General|Fence|
+Travel|Festival|travel trip car commute flight walk outdoors
+General|FiberDvr|
+Mind & Faith|FiberManualRecord|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|FiberNew|
+General|FiberPin|
+Mind & Faith|FiberSmartRecord|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|FileCopy|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|FileDownload|
+General|FileDownloadDone|
+Quit|FileDownloadOff|quit stop avoid no smoking alcohol sugar phone detox
+General|FileOpen|
+General|FilePresent|
+General|FileUpload|
+General|Filter|
+General|FilterAlt|
+Quit|FilterAltOff|quit stop avoid no smoking alcohol sugar phone detox
+General|FilterBAndW|
+General|FilterCenterFocus|
+General|FilterDrama|
+General|FilterFrames|
+Mind & Faith|FilterHdr|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|FilterList|
+Quit|FilterListOff|quit stop avoid no smoking alcohol sugar phone detox
+General|FilterNone|
+General|FilterTiltShift|
+General|FilterVintage|
+General|FindInPage|
+Travel|FindReplace|travel trip car commute flight walk outdoors
+General|Fingerprint|
+General|FireExtinguisher|
+General|FireHydrantAlt|
+Travel|Fireplace|travel trip car commute flight walk outdoors
+General|FireTruck|
+General|FirstPage|
+General|Fitbit|
+Fitness|FitnessCenter|gym workout exercise sport cardio training
+General|FitScreen|
+General|Flag|
+General|FlagCircle|
+General|Flaky|
+Mind & Faith|Flare|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|FlashAuto|
+Home|FlashlightOff|home clean chores house room pets family
+Home|FlashlightOn|home clean chores house room pets family
+Quit|FlashOff|quit stop avoid no smoking alcohol sugar phone detox
+General|FlashOn|
+Food|Flatware|food water drink coffee meal nutrition diet cook
+Home|Flight|home clean chores house room pets family
+Study|FlightClass|study university lecture exam notes reading learn
+Home|FlightLand|home clean chores house room pets family
+Home|FlightTakeoff|home clean chores house room pets family
+General|Flip|
+Creative|FlipCameraAndroid|art music draw paint photo video game hobby creative
+Creative|FlipCameraIos|art music draw paint photo video game hobby creative
+General|FlipToBack|
+General|FlipToFront|
+General|Flood|
+General|Flourescent|
+General|Fluorescent|
+General|FlutterDash|
+General|FmdBad|
+General|FmdGood|
+General|Folder|
+General|FolderCopy|
+Home|FolderDelete|home clean chores house room pets family
+Quit|FolderOff|quit stop avoid no smoking alcohol sugar phone detox
+General|FolderOpen|
+Social|FolderShared|social friends family call chat love kind
+General|FolderSpecial|
+General|FolderZip|
+General|FollowTheSigns|
+General|FontDownload|
+Quit|FontDownloadOff|quit stop avoid no smoking alcohol sugar phone detox
+Food|FoodBank|food water drink coffee meal nutrition diet cook
+Mind & Faith|Forest|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Fort|
+Social|Forum|social friends family call chat love kind
+General|Forward|
+General|Forward10|
+General|Forward30|
+General|Forward5|
+General|ForwardToInbox|
+General|Foundation|
+Food|FreeBreakfast|food water drink coffee meal nutrition diet cook
+Quit|FreeCancellation|quit stop avoid no smoking alcohol sugar phone detox
+General|FrontHand|
+General|Fullscreen|
+General|FullscreenExit|
+Study|Functions|study university lecture exam notes reading learn
+Creative|Gamepad|art music draw paint photo video game hobby creative
+General|Games|
+Home|Garage|home clean chores house room pets family
+General|GasMeter|
+General|Gavel|
+General|GeneratingTokens|
+General|GetApp|
+General|Gif|
+General|GifBox|
+General|Girl|
+General|Gite|
+Fitness|GolfCourse|gym workout exercise sport cardio training
+Quit|GppBad|quit stop avoid no smoking alcohol sugar phone detox
+General|GppGood|
+General|GppMaybe|
+General|GpsFixed|
+General|GpsNotFixed|
+Quit|GpsOff|quit stop avoid no smoking alcohol sugar phone detox
+Mind & Faith|Grade|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Gradient|
+Study|Grading|study university lecture exam notes reading learn
+General|Grain|
+Creative|GraphicEq|art music draw paint photo video game hobby creative
+Mind & Faith|Grass|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Grid3x3|
+General|Grid4x4|
+General|GridGoldenratio|
+Quit|GridOff|quit stop avoid no smoking alcohol sugar phone detox
+General|GridOn|
+General|GridView|
+Social|Group|social friends family call chat love kind
+Social|GroupAdd|social friends family call chat love kind
+Quit|GroupOff|quit stop avoid no smoking alcohol sugar phone detox
+Social|GroupRemove|social friends family call chat love kind
+Work|Groups|work code programming developer job focus productivity
+Work|Groups2|work code programming developer job focus productivity
+Work|Groups3|work code programming developer job focus productivity
+Work|GroupWork|work code programming developer job focus productivity
+Study|GTranslate|study university lecture exam notes reading learn
+General|Hail|
+Mind & Faith|Handshake|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Work|Handyman|work code programming developer job focus productivity
+General|Hardware|
+Creative|Headphones|art music draw paint photo video game hobby creative
+Creative|HeadphonesBattery|art music draw paint photo video game hobby creative
+General|Headset|
+Creative|HeadsetMic|art music draw paint photo video game hobby creative
+Quit|HeadsetOff|quit stop avoid no smoking alcohol sugar phone detox
+Health|Healing|health sleep medicine doctor heart wellness care
+Health|HealthAndSafety|health sleep medicine doctor heart wellness care
+Health|Hearing|health sleep medicine doctor heart wellness care
+Health|HearingDisabled|health sleep medicine doctor heart wellness care
+Health|HeartBroken|health sleep medicine doctor heart wellness care
+General|HeatPump|
+General|Height|
+General|Help|
+General|HelpCenter|
+General|HelpOutline|
+General|Hexagon|
+General|HideImage|
+General|HideSource|
+Home|Highlight|home clean chores house room pets family
+Home|HighlightAlt|home clean chores house room pets family
+Home|HighlightOff|home clean chores house room pets family
+General|HighQuality|
+Fitness|Hiking|gym workout exercise sport cardio training
+General|History|
+Study|HistoryEdu|study university lecture exam notes reading learn
+Quit|HistoryToggleOff|quit stop avoid no smoking alcohol sugar phone detox
+General|Hive|
+General|HolidayVillage|
+Home|HomeMax|home clean chores house room pets family
+Home|HomeMini|home clean chores house room pets family
+Mind & Faith|HomeRepairService|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Work|HomeWork|work code programming developer job focus productivity
+General|HorizontalDistribute|
+General|HorizontalRule|
+General|HorizontalSplit|
+Health|Hotel|health sleep medicine doctor heart wellness care
+Study|HotelClass|study university lecture exam notes reading learn
+General|HotTub|
+Work|HourglassBottom|work code programming developer job focus productivity
+Work|HourglassDisabled|work code programming developer job focus productivity
+Work|HourglassEmpty|work code programming developer job focus productivity
+Work|HourglassFull|work code programming developer job focus productivity
+Work|HourglassTop|work code programming developer job focus productivity
+Home|House|home clean chores house room pets family
+Home|Houseboat|home clean chores house room pets family
+Home|HouseSiding|home clean chores house room pets family
+General|HowToReg|
+General|HowToVote|
+General|HPlusMobiledata|
+General|Hub|
+General|Hvac|
+Food|Icecream|food water drink coffee meal nutrition diet cook
+General|IceSkating|
+General|Image|
+General|ImageAspectRatio|
+Social|ImageNotSupported|social friends family call chat love kind
+General|ImageSearch|
+General|ImagesearchRoller|
+General|ImportantDevices|
+Social|ImportContacts|social friends family call chat love kind
+General|ImportExport|
+General|Inbox|
+General|IncompleteCircle|
+General|Input|
+General|InsertChart|
+General|InsertChartOutlined|
+General|InsertComment|
+General|InsertDriveFile|
+General|InsertEmoticon|
+General|InsertInvitation|
+General|InsertLink|
+General|InsertPageBreak|
+Creative|InsertPhoto|art music draw paint photo video game hobby creative
+Work|Insights|work code programming developer job focus productivity
+Work|InstallDesktop|work code programming developer job focus productivity
+General|InstallMobile|
+Work|IntegrationInstructions|work code programming developer job focus productivity
+General|Interests|
+General|InterpreterMode|
+Home|Inventory|home clean chores house room pets family
+Home|Inventory2|home clean chores house room pets family
+General|InvertColors|
+Quit|InvertColorsOff|quit stop avoid no smoking alcohol sugar phone detox
+Social|IosShare|social friends family call chat love kind
+Home|Iron|home clean chores house room pets family
+General|JoinFull|
+General|JoinInner|
+General|JoinLeft|
+General|JoinRight|
+Fitness|Kayaking|gym workout exercise sport cardio training
+Food|KebabDining|food water drink coffee meal nutrition diet cook
+Home|Key|home clean chores house room pets family
+Work|Keyboard|work code programming developer job focus productivity
+Work|KeyboardAlt|work code programming developer job focus productivity
+Work|KeyboardBackspace|work code programming developer job focus productivity
+Work|KeyboardCapslock|work code programming developer job focus productivity
+Work|KeyboardCommandKey|work code programming developer job focus productivity
+Work|KeyboardControlKey|work code programming developer job focus productivity
+Work|KeyboardDoubleArrowDown|work code programming developer job focus productivity
+Work|KeyboardDoubleArrowLeft|work code programming developer job focus productivity
+Work|KeyboardDoubleArrowRight|work code programming developer job focus productivity
+Work|KeyboardDoubleArrowUp|work code programming developer job focus productivity
+Work|KeyboardHide|work code programming developer job focus productivity
+Work|KeyboardOptionKey|work code programming developer job focus productivity
+Work|KeyboardReturn|work code programming developer job focus productivity
+Work|KeyboardTab|work code programming developer job focus productivity
+Work|KeyboardVoice|work code programming developer job focus productivity
+Home|KeyOff|home clean chores house room pets family
+Home|KingBed|home clean chores house room pets family
+Food|Kitchen|food water drink coffee meal nutrition diet cook
+Fitness|Kitesurfing|gym workout exercise sport cardio training
+General|Label|
+General|LabelImportant|
+Quit|LabelOff|quit stop avoid no smoking alcohol sugar phone detox
+General|Lan|
+Mind & Faith|Landscape|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Landslide|
+Study|Language|study university lecture exam notes reading learn
+Work|Laptop|work code programming developer job focus productivity
+Study|LaptopChromebook|study university lecture exam notes reading learn
+Work|LaptopMac|work code programming developer job focus productivity
+Work|LaptopWindows|work code programming developer job focus productivity
+General|LastPage|
+General|Launch|
+General|Layers|
+General|LayersClear|
+General|Leaderboard|
+General|LeakAdd|
+General|LeakRemove|
+Home|LeaveBagsAtHome|home clean chores house room pets family
+General|LegendToggle|
+General|Lens|
+General|LensBlur|
+Study|LibraryAdd|study university lecture exam notes reading learn
+Study|LibraryAddCheck|study university lecture exam notes reading learn
+Study|LibraryBooks|study university lecture exam notes reading learn
+Study|LibraryMusic|study university lecture exam notes reading learn
+Home|Light|home clean chores house room pets family
+Home|Lightbulb|home clean chores house room pets family
+Home|LightbulbCircle|home clean chores house room pets family
+Mind & Faith|LightMode|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|LinearScale|
+General|LineAxis|
+Creative|LineStyle|art music draw paint photo video game hobby creative
+General|LineWeight|
+General|Link|
+Creative|LinkedCamera|art music draw paint photo video game hobby creative
+Quit|LinkOff|quit stop avoid no smoking alcohol sugar phone detox
+Food|Liquor|food water drink coffee meal nutrition diet cook
+General|ListAlt|
+General|LiveHelp|
+General|LiveTv|
+General|Living|
+General|LocalActivity|
+Mind & Faith|LocalAirport|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|LocalAtm|
+Food|LocalBar|food water drink coffee meal nutrition diet cook
+Food|LocalCafe|food water drink coffee meal nutrition diet cook
+Home|LocalCarWash|home clean chores house room pets family
+Finance|LocalConvenienceStore|money finance budget save savings invest spend
+Food|LocalDining|food water drink coffee meal nutrition diet cook
+Food|LocalDrink|food water drink coffee meal nutrition diet cook
+General|LocalFireDepartment|
+Mind & Faith|LocalFlorist|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|LocalGasStation|
+Finance|LocalGroceryStore|money finance budget save savings invest spend
+Health|LocalHospital|health sleep medicine doctor heart wellness care
+Health|LocalHotel|health sleep medicine doctor heart wellness care
+Home|LocalLaundryService|home clean chores house room pets family
+Study|LocalLibrary|study university lecture exam notes reading learn
+Finance|LocalMall|money finance budget save savings invest spend
+Creative|LocalMovies|art music draw paint photo video game hobby creative
+General|LocalOffer|
+Mind & Faith|LocalParking|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|LocalPharmacy|
+Social|LocalPhone|social friends family call chat love kind
+Food|LocalPizza|food water drink coffee meal nutrition diet cook
+General|LocalPlay|
+General|LocalPolice|
+General|LocalPostOffice|
+General|LocalPrintshop|
+General|LocalSee|
+General|LocalShipping|
+Travel|LocalTaxi|travel trip car commute flight walk outdoors
+Travel|LocationCity|travel trip car commute flight walk outdoors
+Travel|LocationDisabled|travel trip car commute flight walk outdoors
+Quit|LocationOff|quit stop avoid no smoking alcohol sugar phone detox
+Travel|LocationSearching|travel trip car commute flight walk outdoors
+Home|LockClock|home clean chores house room pets family
+Home|LockOpen|home clean chores house room pets family
+Home|LockPerson|home clean chores house room pets family
+Home|LockReset|home clean chores house room pets family
+General|Login|
+General|LogoDev|
+General|Logout|
+General|Looks|
+General|LooksOne|
+General|LooksTwo|
+General|Loop|
+General|Loupe|
+General|LowPriority|
+General|Loyalty|
+Home|Luggage|home clean chores house room pets family
+Food|LunchDining|food water drink coffee meal nutrition diet cook
+General|Lyrics|
+Quit|MacroOff|quit stop avoid no smoking alcohol sugar phone detox
+Social|Mail|social friends family call chat love kind
+Home|MailLock|home clean chores house room pets family
+General|Male|
+General|Man|
+General|Man2|
+General|Man3|
+General|Man4|
+General|ManageAccounts|
+General|ManageHistory|
+General|ManageSearch|
+Travel|Map|travel trip car commute flight walk outdoors
+Work|MapsHomeWork|work code programming developer job focus productivity
+Travel|MapsUgc|travel trip car commute flight walk outdoors
+General|Margin|
+General|MarkAsUnread|
+Social|MarkChatRead|social friends family call chat love kind
+Social|MarkChatUnread|social friends family call chat love kind
+Social|MarkEmailRead|social friends family call chat love kind
+Social|MarkEmailUnread|social friends family call chat love kind
+General|Markunread|
+Social|MarkUnreadChatAlt|social friends family call chat love kind
+Social|MarkunreadMailbox|social friends family call chat love kind
+Health|Masks|health sleep medicine doctor heart wellness care
+General|Maximize|
+Quit|MediaBluetoothOff|quit stop avoid no smoking alcohol sugar phone detox
+General|MediaBluetoothOn|
+General|Mediation|
+Health|MedicalInformation|health sleep medicine doctor heart wellness care
+Health|MedicalServices|health sleep medicine doctor heart wellness care
+Health|Medication|health sleep medicine doctor heart wellness care
+Work|MeetingRoom|work code programming developer job focus productivity
+Work|Memory|work code programming developer job focus productivity
+Study|MenuBook|study university lecture exam notes reading learn
+General|MenuOpen|
+Social|Message|social friends family call chat love kind
+Creative|Mic|art music draw paint photo video game hobby creative
+Creative|MicExternalOff|art music draw paint photo video game hobby creative
+Creative|MicExternalOn|art music draw paint photo video game hobby creative
+Creative|MicNone|art music draw paint photo video game hobby creative
+Creative|MicOff|art music draw paint photo video game hobby creative
+Food|Microwave|food water drink coffee meal nutrition diet cook
+General|MilitaryTech|
+General|Minimize|
+General|MinorCrash|
+General|MiscellaneousServices|
+Social|MissedVideoCall|social friends family call chat love kind
+General|Mms|
+Quit|MobiledataOff|quit stop avoid no smoking alcohol sugar phone detox
+General|MobileFriendly|
+Quit|MobileOff|quit stop avoid no smoking alcohol sugar phone detox
+Social|MobileScreenShare|social friends family call chat love kind
+General|Mode|
+Mind & Faith|ModeComment|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Creative|ModeEdit|art music draw paint photo video game hobby creative
+Creative|ModeEditOutline|art music draw paint photo video game hobby creative
+Quit|ModeFanOff|quit stop avoid no smoking alcohol sugar phone detox
+Travel|ModelTraining|travel trip car commute flight walk outdoors
+General|ModeNight|
+General|ModeOfTravel|
+General|ModeStandby|
+Finance|MonetizationOn|money finance budget save savings invest spend
+General|Money|
+Quit|MoneyOff|quit stop avoid no smoking alcohol sugar phone detox
+Quit|MoneyOffCsred|quit stop avoid no smoking alcohol sugar phone detox
+General|Monitor|
+Health|MonitorHeart|health sleep medicine doctor heart wellness care
+Fitness|MonitorWeight|gym workout exercise sport cardio training
+Creative|MonochromePhotos|art music draw paint photo video game hobby creative
+Health|Mood|health sleep medicine doctor heart wellness care
+Health|MoodBad|health sleep medicine doctor heart wellness care
+General|Moped|
+General|More|
+General|MoreHoriz|
+General|MoreTime|
+Mind & Faith|Mosque|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Creative|MotionPhotosAuto|art music draw paint photo video game hobby creative
+Creative|MotionPhotosOff|art music draw paint photo video game hobby creative
+Creative|MotionPhotosOn|art music draw paint photo video game hobby creative
+Health|MotionPhotosPause|health sleep medicine doctor heart wellness care
+Health|MotionPhotosPaused|health sleep medicine doctor heart wellness care
+Fitness|Motorcycle|gym workout exercise sport cardio training
+Work|Mouse|work code programming developer job focus productivity
+General|MoveDown|
+General|MoveToInbox|
+General|MoveUp|
+Creative|Movie|art music draw paint photo video game hobby creative
+Creative|MovieCreation|art music draw paint photo video game hobby creative
+Creative|MovieFilter|art music draw paint photo video game hobby creative
+General|Moving|
+General|MultilineChart|
+General|MultipleStop|
+Travel|Museum|travel trip car commute flight walk outdoors
+Study|MusicNote|study university lecture exam notes reading learn
+Quit|MusicOff|quit stop avoid no smoking alcohol sugar phone detox
+General|MusicVideo|
+Travel|MyLocation|travel trip car commute flight walk outdoors
+General|Nat|
+Mind & Faith|Nature|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|NaturePeople|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|NavigateBefore|
+General|NavigateNext|
+Travel|Navigation|travel trip car commute flight walk outdoors
+General|NearbyError|
+Quit|NearbyOff|quit stop avoid no smoking alcohol sugar phone detox
+General|NearMe|
+General|NearMeDisabled|
+General|NestCamWiredStand|
+Work|NetworkCheck|work code programming developer job focus productivity
+Work|NetworkLocked|work code programming developer job focus productivity
+Work|NetworkPing|work code programming developer job focus productivity
+Work|NetworkWifi|work code programming developer job focus productivity
+General|NewLabel|
+General|NewReleases|
+Study|Newspaper|study university lecture exam notes reading learn
+General|NextPlan|
+General|NextWeek|
+Food|Nightlife|food water drink coffee meal nutrition diet cook
+Home|Nightlight|home clean chores house room pets family
+Home|NightlightRound|home clean chores house room pets family
+General|NightShelter|
+Health|NightsStay|health sleep medicine doctor heart wellness care
+General|NoAccounts|
+General|NoAdultContent|
+Study|NoBackpack|study university lecture exam notes reading learn
+Quit|NoCell|quit stop avoid no smoking alcohol sugar phone detox
+General|NoCrash|
+Quit|NoDrinks|quit stop avoid no smoking alcohol sugar phone detox
+General|NoEncryption|
+Social|NoEncryptionGmailerrorred|social friends family call chat love kind
+General|NoFlash|
+Food|NoFood|food water drink coffee meal nutrition diet cook
+General|NoiseAware|
+Mind & Faith|NoiseControlOff|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Home|NoLuggage|home clean chores house room pets family
+Quit|NoMeals|quit stop avoid no smoking alcohol sugar phone detox
+Work|NoMeetingRoom|work code programming developer job focus productivity
+Creative|NoPhotography|art music draw paint photo video game hobby creative
+Fitness|NordicWalking|gym workout exercise sport cardio training
+General|North|
+General|NorthEast|
+General|NorthWest|
+General|NoSim|
+General|NoStroller|
+General|NotAccessible|
+Study|Note|study university lecture exam notes reading learn
+Study|NoteAdd|study university lecture exam notes reading learn
+Study|NoteAlt|study university lecture exam notes reading learn
+Study|Notes|study university lecture exam notes reading learn
+General|NotificationAdd|
+General|NotificationImportant|
+General|NotificationsActive|
+General|NotificationsNone|
+Quit|NotificationsOff|quit stop avoid no smoking alcohol sugar phone detox
+Health|NotificationsPaused|health sleep medicine doctor heart wellness care
+Quit|NotInterested|quit stop avoid no smoking alcohol sugar phone detox
+Travel|NotListedLocation|travel trip car commute flight walk outdoors
+General|NoTransfer|
+Mind & Faith|NotStarted|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Numbers|
+General|OfflineBolt|
+General|OfflinePin|
+Social|OfflineShare|social friends family call chat love kind
+General|OilBarrel|
+General|OndemandVideo|
+Travel|OnDeviceTraining|travel trip car commute flight walk outdoors
+General|OnlinePrediction|
+Health|Opacity|health sleep medicine doctor heart wellness care
+General|OpenWith|
+Home|OtherHouses|home clean chores house room pets family
+General|Outbond|
+General|Outbound|
+General|Outbox|
+Home|OutdoorGrill|home clean chores house room pets family
+General|Outlet|
+General|OutlinedFlag|
+General|Output|
+General|Padding|
+General|Pages|
+General|Pageview|
+Finance|Paid|money finance budget save savings invest spend
+Creative|Palette|art music draw paint photo video game hobby creative
+General|Panorama|
+General|PanoramaFishEye|
+General|PanoramaHorizontal|
+General|PanoramaHorizontalSelect|
+Creative|PanoramaPhotosphere|art music draw paint photo video game hobby creative
+Creative|PanoramaPhotosphereSelect|art music draw paint photo video game hobby creative
+General|PanoramaVertical|
+General|PanoramaVerticalSelect|
+General|PanoramaWideAngle|
+General|PanoramaWideAngleSelect|
+Fitness|Paragliding|gym workout exercise sport cardio training
+Mind & Faith|Park|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|PartyMode|
+General|Password|
+General|Pattern|
+General|Pause|
+Quit|PauseCircle|quit stop avoid no smoking alcohol sugar phone detox
+Quit|PauseCircleFilled|quit stop avoid no smoking alcohol sugar phone detox
+Quit|PauseCircleOutline|quit stop avoid no smoking alcohol sugar phone detox
+Work|PausePresentation|work code programming developer job focus productivity
+Finance|Payment|money finance budget save savings invest spend
+Finance|Payments|money finance budget save savings invest spend
+Fitness|PedalBike|gym workout exercise sport cardio training
+General|Pending|
+General|PendingActions|
+General|Pentagon|
+Social|People|social friends family call chat love kind
+Social|PeopleAlt|social friends family call chat love kind
+Social|PeopleOutline|social friends family call chat love kind
+Finance|Percent|money finance budget save savings invest spend
+Creative|PermCameraMic|art music draw paint photo video game hobby creative
+Social|PermContactCalendar|social friends family call chat love kind
+General|PermDataSetting|
+General|PermDeviceInformation|
+General|PermIdentity|
+General|PermMedia|
+Social|PermPhoneMsg|social friends family call chat love kind
+General|PermScanWifi|
+Social|Person2|social friends family call chat love kind
+Social|Person3|social friends family call chat love kind
+Social|Person4|social friends family call chat love kind
+Social|PersonAdd|social friends family call chat love kind
+Social|PersonAddAlt|social friends family call chat love kind
+Social|PersonAddAlt1|social friends family call chat love kind
+Social|PersonAddDisabled|social friends family call chat love kind
+Social|PersonalInjury|social friends family call chat love kind
+Social|PersonalVideo|social friends family call chat love kind
+Quit|PersonOff|quit stop avoid no smoking alcohol sugar phone detox
+Social|PersonOutline|social friends family call chat love kind
+Social|PersonPin|social friends family call chat love kind
+Social|PersonPinCircle|social friends family call chat love kind
+Social|PersonRemove|social friends family call chat love kind
+Social|PersonRemoveAlt1|social friends family call chat love kind
+Social|PersonSearch|social friends family call chat love kind
+General|PestControl|
+General|PestControlRodent|
+Home|Pets|home clean chores house room pets family
+General|Phishing|
+Social|PhoneAndroid|social friends family call chat love kind
+Social|PhoneBluetoothSpeaker|social friends family call chat love kind
+Social|PhoneCallback|social friends family call chat love kind
+Social|PhoneDisabled|social friends family call chat love kind
+Social|PhoneEnabled|social friends family call chat love kind
+Social|PhoneForwarded|social friends family call chat love kind
+Social|PhoneInTalk|social friends family call chat love kind
+Social|PhoneIphone|social friends family call chat love kind
+Home|PhoneLocked|home clean chores house room pets family
+Social|PhoneMissed|social friends family call chat love kind
+Social|PhonePaused|social friends family call chat love kind
+Creative|Photo|art music draw paint photo video game hobby creative
+Creative|PhotoAlbum|art music draw paint photo video game hobby creative
+Creative|PhotoCamera|art music draw paint photo video game hobby creative
+Creative|PhotoCameraBack|art music draw paint photo video game hobby creative
+Creative|PhotoCameraFront|art music draw paint photo video game hobby creative
+Creative|PhotoFilter|art music draw paint photo video game hobby creative
+Study|PhotoLibrary|study university lecture exam notes reading learn
+Creative|PhotoSizeSelectActual|art music draw paint photo video game hobby creative
+Creative|PhotoSizeSelectLarge|art music draw paint photo video game hobby creative
+Creative|PhotoSizeSelectSmall|art music draw paint photo video game hobby creative
+Creative|Piano|art music draw paint photo video game hobby creative
+Creative|PianoOff|art music draw paint photo video game hobby creative
+General|PictureAsPdf|
+General|PictureInPicture|
+General|PictureInPictureAlt|
+Finance|PieChart|money finance budget save savings invest spend
+Finance|PieChartOutline|money finance budget save savings invest spend
+General|Pin|
+Travel|PinDrop|travel trip car commute flight walk outdoors
+General|PinEnd|
+General|PinInvoke|
+Home|PivotTableChart|home clean chores house room pets family
+General|Pix|
+General|Plagiarism|
+General|PlayCircle|
+General|PlayCircleFilled|
+General|PlayCircleOutline|
+General|PlayDisabled|
+Work|PlayForWork|work code programming developer job focus productivity
+General|PlayLesson|
+General|PlaylistAdd|
+General|PlaylistAddCheck|
+General|PlaylistAddCheckCircle|
+General|PlaylistAddCircle|
+General|PlaylistPlay|
+General|PlaylistRemove|
+Home|Plumbing|home clean chores house room pets family
+General|PlusOne|
+Creative|Podcasts|art music draw paint photo video game hobby creative
+General|PointOfSale|
+General|Policy|
+General|Poll|
+General|Polyline|
+General|Polymer|
+Fitness|Pool|gym workout exercise sport cardio training
+Home|PortableWifiOff|home clean chores house room pets family
+General|Portrait|
+General|PostAdd|
+General|Power|
+General|PowerInput|
+Quit|PowerOff|quit stop avoid no smoking alcohol sugar phone detox
+General|PowerSettingsNew|
+General|PrecisionManufacturing|
+Health|PregnantWoman|health sleep medicine doctor heart wellness care
+General|PresentToAll|
+General|Preview|
+Finance|PriceChange|money finance budget save savings invest spend
+Finance|PriceCheck|money finance budget save savings invest spend
+General|PriorityHigh|
+General|PrivacyTip|
+Mind & Faith|PrivateConnectivity|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|ProductionQuantityLimits|
+General|Propane|
+General|PropaneTank|
+Study|Psychology|study university lecture exam notes reading learn
+Study|PsychologyAlt|study university lecture exam notes reading learn
+Mind & Faith|Public|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|PublicOff|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Publish|
+General|PublishedWithChanges|
+Home|PunchClock|home clean chores house room pets family
+General|PushPin|
+Work|QrCode|work code programming developer job focus productivity
+Work|QrCode2|work code programming developer job focus productivity
+Work|QrCodeScanner|work code programming developer job focus productivity
+Work|QueryBuilder|work code programming developer job focus productivity
+Work|QueryStats|work code programming developer job focus productivity
+General|QuestionAnswer|
+General|QuestionMark|
+General|Queue|
+Creative|QueueMusic|art music draw paint photo video game hobby creative
+General|QueuePlayNext|
+General|Quickreply|
+Study|Quiz|study university lecture exam notes reading learn
+General|Radar|
+Creative|Radio|art music draw paint photo video game hobby creative
+General|RailwayAlert|
+Food|RamenDining|food water drink coffee meal nutrition diet cook
+General|RateReview|
+General|ReadMore|
+General|RealEstateAgent|
+Finance|Receipt|money finance budget save savings invest spend
+Finance|ReceiptLong|money finance budget save savings invest spend
+General|RecentActors|
+Mind & Faith|Recommend|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|RecordVoiceOver|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Rectangle|
+Home|Recycling|home clean chores house room pets family
+Finance|Redeem|money finance budget save savings invest spend
+General|Redo|
+General|ReduceCapacity|
+General|RememberMe|
+General|Remove|
+Quit|RemoveCircle|quit stop avoid no smoking alcohol sugar phone detox
+Quit|RemoveCircleOutline|quit stop avoid no smoking alcohol sugar phone detox
+General|RemoveDone|
+General|RemoveFromQueue|
+General|RemoveModerator|
+Health|RemoveRedEye|health sleep medicine doctor heart wellness care
+General|RemoveRoad|
+Finance|RemoveShoppingCart|money finance budget save savings invest spend
+General|Reorder|
+General|Repartition|
+General|Repeat|
+General|RepeatOn|
+General|RepeatOne|
+General|RepeatOneOn|
+General|Replay|
+General|Replay10|
+General|Replay30|
+General|Replay5|
+General|ReplayCircleFilled|
+General|Reply|
+General|ReplyAll|
+Quit|Report|quit stop avoid no smoking alcohol sugar phone detox
+Quit|ReportGmailerrorred|quit stop avoid no smoking alcohol sugar phone detox
+Quit|ReportOff|quit stop avoid no smoking alcohol sugar phone detox
+Quit|ReportProblem|quit stop avoid no smoking alcohol sugar phone detox
+General|RequestPage|
+Finance|RequestQuote|money finance budget save savings invest spend
+General|ResetTv|
+Mind & Faith|RestartAlt|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Food|Restaurant|food water drink coffee meal nutrition diet cook
+Food|RestaurantMenu|food water drink coffee meal nutrition diet cook
+Finance|Restore|money finance budget save savings invest spend
+Finance|RestoreFromTrash|money finance budget save savings invest spend
+Finance|RestorePage|money finance budget save savings invest spend
+General|Reviews|
+Food|RiceBowl|food water drink coffee meal nutrition diet cook
+General|RingVolume|
+Work|Rocket|work code programming developer job focus productivity
+Work|RocketLaunch|work code programming developer job focus productivity
+General|RollerShades|
+General|RollerShadesClosed|
+General|RollerSkating|
+Home|Roofing|home clean chores house room pets family
+General|Room|
+General|RoomPreferences|
+General|RoomService|
+General|Rotate90DegreesCcw|
+General|Rotate90DegreesCw|
+General|RotateLeft|
+General|RotateRight|
+General|RoundedCorner|
+General|Route|
+General|Router|
+Fitness|Rowing|gym workout exercise sport cardio training
+General|RssFeed|
+General|Rsvp|
+General|Rtt|
+General|Rule|
+General|RuleFolder|
+Fitness|RunCircle|gym workout exercise sport cardio training
+Fitness|RunningWithErrors|gym workout exercise sport cardio training
+General|RvHookup|
+General|SafetyCheck|
+General|SafetyDivider|
+General|Sailing|
+Health|Sanitizer|health sleep medicine doctor heart wellness care
+General|Satellite|
+General|SatelliteAlt|
+General|Save|
+General|SaveAlt|
+General|SaveAs|
+General|SavedSearch|
+Finance|Savings|money finance budget save savings invest spend
+General|Scale|
+General|ScatterPlot|
+Work|Schedule|work code programming developer job focus productivity
+Work|ScheduleSend|work code programming developer job focus productivity
+General|Schema|
+Study|School|study university lecture exam notes reading learn
+Study|Science|study university lecture exam notes reading learn
+General|Score|
+Fitness|Scoreboard|gym workout exercise sport cardio training
+Mind & Faith|ScreenLockLandscape|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Home|ScreenLockPortrait|home clean chores house room pets family
+Home|ScreenLockRotation|home clean chores house room pets family
+General|ScreenRotation|
+General|ScreenRotationAlt|
+Work|ScreenSearchDesktop|work code programming developer job focus productivity
+General|Screenshot|
+General|ScreenshotMonitor|
+Fitness|ScubaDiving|gym workout exercise sport cardio training
+Quit|SearchOff|quit stop avoid no smoking alcohol sugar phone detox
+Home|Security|home clean chores house room pets family
+Home|SecurityUpdate|home clean chores house room pets family
+Home|SecurityUpdateGood|home clean chores house room pets family
+Home|SecurityUpdateWarning|home clean chores house room pets family
+General|Segment|
+General|SelectAll|
+Health|SelfImprovement|health sleep medicine doctor heart wellness care
+Finance|Sell|money finance budget save savings invest spend
+Social|SendAndArchive|social friends family call chat love kind
+Creative|SendTimeExtension|art music draw paint photo video game hobby creative
+Social|SendToMobile|social friends family call chat love kind
+Home|SensorDoor|home clean chores house room pets family
+General|SensorOccupied|
+General|Sensors|
+Quit|SensorsOff|quit stop avoid no smoking alcohol sugar phone detox
+Home|SensorWindow|home clean chores house room pets family
+Health|SentimentDissatisfied|health sleep medicine doctor heart wellness care
+Health|SentimentNeutral|health sleep medicine doctor heart wellness care
+Health|SentimentSatisfied|health sleep medicine doctor heart wellness care
+Health|SentimentSatisfiedAlt|health sleep medicine doctor heart wellness care
+Health|SentimentVeryDissatisfied|health sleep medicine doctor heart wellness care
+Health|SentimentVerySatisfied|health sleep medicine doctor heart wellness care
+Food|SetMeal|food water drink coffee meal nutrition diet cook
+Health|SettingsAccessibility|health sleep medicine doctor heart wellness care
+General|SettingsApplications|
+Finance|SettingsBackupRestore|money finance budget save savings invest spend
+General|SettingsBluetooth|
+Mind & Faith|SettingsBrightness|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|SettingsCell|
+General|SettingsEthernet|
+General|SettingsInputAntenna|
+General|SettingsInputComponent|
+General|SettingsInputComposite|
+General|SettingsInputHdmi|
+General|SettingsInputSvideo|
+General|SettingsOverscan|
+Social|SettingsPhone|social friends family call chat love kind
+General|SettingsPower|
+General|SettingsRemote|
+General|SettingsSuggest|
+General|SettingsSystemDaydream|
+General|SettingsVoice|
+Mind & Faith|SevereCold|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|ShapeLine|
+Travel|ShareLocation|travel trip car commute flight walk outdoors
+Home|Shield|home clean chores house room pets family
+Home|ShieldMoon|home clean chores house room pets family
+General|Shop|
+General|Shop2|
+Finance|ShoppingBag|money finance budget save savings invest spend
+General|ShoppingBasket|
+Finance|ShoppingCartCheckout|money finance budget save savings invest spend
+General|ShopTwo|
+General|Shortcut|
+General|ShortText|
+Finance|ShowChart|money finance budget save savings invest spend
+Health|Shower|health sleep medicine doctor heart wellness care
+General|Shuffle|
+General|ShuffleOn|
+General|ShutterSpeed|
+General|Sick|
+Study|SignLanguage|study university lecture exam notes reading learn
+General|Signpost|
+Home|SingleBed|home clean chores house room pets family
+General|Sip|
+Fitness|Skateboarding|gym workout exercise sport cardio training
+Fitness|SkipNext|gym workout exercise sport cardio training
+Fitness|SkipPrevious|gym workout exercise sport cardio training
+Fitness|Sledding|gym workout exercise sport cardio training
+Work|Slideshow|work code programming developer job focus productivity
+General|SlowMotionVideo|
+General|SmartButton|
+General|SmartDisplay|
+Social|Smartphone|social friends family call chat love kind
+General|SmartScreen|
+Creative|SmartToy|art music draw paint photo video game hobby creative
+Quit|SmokeFree|quit stop avoid no smoking alcohol sugar phone detox
+General|SmokingRooms|
+General|Sms|
+General|SmsFailed|
+General|SnippetFolder|
+Health|Snooze|health sleep medicine doctor heart wellness care
+General|Snowboarding|
+General|Snowmobile|
+Fitness|Snowshoeing|gym workout exercise sport cardio training
+Health|Soap|health sleep medicine doctor heart wellness care
+General|SocialDistance|
+General|SolarPower|
+General|Sort|
+General|SortByAlpha|
+General|Sos|
+Food|SoupKitchen|food water drink coffee meal nutrition diet cook
+General|Source|
+General|South|
+General|SouthAmerica|
+General|SouthEast|
+General|SouthWest|
+Health|Spa|health sleep medicine doctor heart wellness care
+Health|SpaceBar|health sleep medicine doctor heart wellness care
+Health|SpaceDashboard|health sleep medicine doctor heart wellness care
+Health|SpatialAudio|health sleep medicine doctor heart wellness care
+Health|SpatialAudioOff|health sleep medicine doctor heart wellness care
+Health|SpatialTracking|health sleep medicine doctor heart wellness care
+General|Speaker|
+Social|SpeakerGroup|social friends family call chat love kind
+Study|SpeakerNotes|study university lecture exam notes reading learn
+Study|SpeakerNotesOff|study university lecture exam notes reading learn
+Social|SpeakerPhone|social friends family call chat love kind
+General|Speed|
+Study|Spellcheck|study university lecture exam notes reading learn
+General|Splitscreen|
+General|Spoke|
+Fitness|Sports|gym workout exercise sport cardio training
+Fitness|SportsBar|gym workout exercise sport cardio training
+Fitness|SportsBaseball|gym workout exercise sport cardio training
+Fitness|SportsBasketball|gym workout exercise sport cardio training
+Fitness|SportsCricket|gym workout exercise sport cardio training
+Fitness|SportsEsports|gym workout exercise sport cardio training
+Fitness|SportsFootball|gym workout exercise sport cardio training
+Fitness|SportsGolf|gym workout exercise sport cardio training
+Fitness|SportsGymnastics|gym workout exercise sport cardio training
+Fitness|SportsHandball|gym workout exercise sport cardio training
+Fitness|SportsHockey|gym workout exercise sport cardio training
+Fitness|SportsKabaddi|gym workout exercise sport cardio training
+Fitness|SportsMartialArts|gym workout exercise sport cardio training
+Fitness|SportsMma|gym workout exercise sport cardio training
+Fitness|SportsMotorsports|gym workout exercise sport cardio training
+Fitness|SportsRugby|gym workout exercise sport cardio training
+Fitness|SportsScore|gym workout exercise sport cardio training
+Fitness|SportsSoccer|gym workout exercise sport cardio training
+Fitness|SportsTennis|gym workout exercise sport cardio training
+Fitness|SportsVolleyball|gym workout exercise sport cardio training
+General|Square|
+General|SquareFoot|
+General|SsidChart|
+Finance|StackedBarChart|money finance budget save savings invest spend
+General|StackedLineChart|
+Fitness|Stadium|gym workout exercise sport cardio training
+Mind & Faith|Stairs|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|StarBorder|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|StarBorderPurple500|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|StarHalf|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|StarOutline|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|StarPurple500|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|StarRate|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Stars|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|Start|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|StayCurrentLandscape|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|StayCurrentPortrait|
+Mind & Faith|StayPrimaryLandscape|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|StayPrimaryPortrait|
+Study|StickyNote2|study university lecture exam notes reading learn
+General|Stop|
+Quit|StopCircle|quit stop avoid no smoking alcohol sugar phone detox
+Social|StopScreenShare|social friends family call chat love kind
+Work|Storage|work code programming developer job focus productivity
+Finance|Store|money finance budget save savings invest spend
+Finance|Storefront|money finance budget save savings invest spend
+Finance|StoreMallDirectory|money finance budget save savings invest spend
+General|Storm|
+General|Stream|
+General|Streetview|
+General|StrikethroughS|
+General|Stroller|
+Creative|Style|art music draw paint photo video game hobby creative
+General|Subject|
+General|Subscript|
+General|Subscriptions|
+General|Subtitles|
+Quit|SubtitlesOff|quit stop avoid no smoking alcohol sugar phone detox
+Travel|Subway|travel trip car commute flight walk outdoors
+General|Summarize|
+General|Superscript|
+General|SupervisedUserCircle|
+General|SupervisorAccount|
+Social|Support|social friends family call chat love kind
+Social|SupportAgent|social friends family call chat love kind
+Fitness|Surfing|gym workout exercise sport cardio training
+General|SurroundSound|
+Mind & Faith|Synagogue|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Sync|
+General|SyncAlt|
+General|SyncDisabled|
+Home|SyncLock|home clean chores house room pets family
+General|SyncProblem|
+Home|SystemSecurityUpdate|home clean chores house room pets family
+Home|SystemSecurityUpdateGood|home clean chores house room pets family
+Home|SystemSecurityUpdateWarning|home clean chores house room pets family
+General|SystemUpdate|
+General|SystemUpdateAlt|
+General|Tab|
+Home|TableBar|home clean chores house room pets family
+Home|TableChart|home clean chores house room pets family
+Food|TableRestaurant|food water drink coffee meal nutrition diet cook
+Home|TableRows|home clean chores house room pets family
+Home|Tablet|home clean chores house room pets family
+Home|TabletAndroid|home clean chores house room pets family
+Home|TabletMac|home clean chores house room pets family
+Home|TableView|home clean chores house room pets family
+General|TabUnselected|
+General|Tag|
+Health|TagFaces|health sleep medicine doctor heart wellness care
+Food|TakeoutDining|food water drink coffee meal nutrition diet cook
+General|TapAndPlay|
+Food|Tapas|food water drink coffee meal nutrition diet cook
+Work|Task|work code programming developer job focus productivity
+Work|TaskAlt|work code programming developer job focus productivity
+General|TaxiAlert|
+Mind & Faith|TempleBuddhist|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|TempleHindu|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Work|Terminal|work code programming developer job focus productivity
+Mind & Faith|Terrain|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|TextDecrease|
+General|TextFields|
+General|TextFormat|
+General|TextIncrease|
+General|TextRotateUp|
+General|TextRotateVertical|
+General|TextRotationAngledown|
+General|TextRotationAngleup|
+General|TextRotationDown|
+General|TextRotationNone|
+General|Textsms|
+General|TextSnippet|
+General|Texture|
+Creative|TheaterComedy|art music draw paint photo video game hobby creative
+Creative|Theaters|art music draw paint photo video game hobby creative
+Health|Thermostat|health sleep medicine doctor heart wellness care
+Health|ThermostatAuto|health sleep medicine doctor heart wellness care
+General|ThumbDown|
+General|ThumbDownAlt|
+General|ThumbDownOffAlt|
+Social|ThumbsUpDown|social friends family call chat love kind
+Social|ThumbUpAlt|social friends family call chat love kind
+Social|ThumbUpOffAlt|social friends family call chat love kind
+General|Thunderstorm|
+General|Timelapse|
+Work|Timeline|work code programming developer job focus productivity
+Work|Timer|work code programming developer job focus productivity
+Work|Timer10|work code programming developer job focus productivity
+Work|Timer10Select|work code programming developer job focus productivity
+Work|Timer3|work code programming developer job focus productivity
+Work|Timer3Select|work code programming developer job focus productivity
+Work|TimerOff|work code programming developer job focus productivity
+General|TimeToLeave|
+General|TipsAndUpdates|
+Mind & Faith|TireRepair|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Title|
+General|Toc|
+General|Today|
+General|Token|
+Finance|Toll|money finance budget save savings invest spend
+General|Tonality|
+General|Topic|
+General|Tornado|
+Travel|Tour|travel trip car commute flight walk outdoors
+Creative|Toys|art music draw paint photo video game hobby creative
+General|TrackChanges|
+General|Traffic|
+Travel|Train|travel trip car commute flight walk outdoors
+Travel|Tram|travel trip car commute flight walk outdoors
+General|Transcribe|
+General|TransferWithinAStation|
+General|Transform|
+General|Transgender|
+General|TransitEnterexit|
+Study|Translate|study university lecture exam notes reading learn
+Travel|TravelExplore|travel trip car commute flight walk outdoors
+Finance|TrendingDown|money finance budget save savings invest spend
+General|TrendingFlat|
+Finance|TrendingUp|money finance budget save savings invest spend
+General|TripOrigin|
+General|Troubleshoot|
+General|Try|
+General|Tsunami|
+General|Tty|
+General|Tune|
+General|Tungsten|
+General|Tv|
+Quit|TvOff|quit stop avoid no smoking alcohol sugar phone detox
+Travel|TwoWheeler|travel trip car commute flight walk outdoors
+General|TypeSpecimen|
+General|Umbrella|
+General|Unarchive|
+General|Undo|
+General|Unpublished|
+General|Unsubscribe|
+General|Upcoming|
+General|Update|
+General|UpdateDisabled|
+Mind & Faith|Upgrade|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Upload|
+General|UploadFile|
+Health|Vaccines|health sleep medicine doctor heart wellness care
+General|VapeFree|
+Work|VapingRooms|work code programming developer job focus productivity
+Mind & Faith|Verified|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|VerifiedUser|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|VerticalAlignBottom|
+General|VerticalAlignCenter|
+General|VerticalAlignTop|
+General|VerticalDistribute|
+General|VerticalShades|
+General|VerticalShadesClosed|
+General|VerticalSplit|
+General|Vibration|
+Social|VideoCall|social friends family call chat love kind
+Creative|Videocam|art music draw paint photo video game hobby creative
+Creative|VideoCameraBack|art music draw paint photo video game hobby creative
+Creative|VideoCameraFront|art music draw paint photo video game hobby creative
+Creative|VideocamOff|art music draw paint photo video game hobby creative
+Social|VideoChat|social friends family call chat love kind
+General|VideoFile|
+General|VideogameAsset|
+Quit|VideogameAssetOff|quit stop avoid no smoking alcohol sugar phone detox
+General|VideoLabel|
+Study|VideoLibrary|study university lecture exam notes reading learn
+General|VideoSettings|
+Home|VideoStable|home clean chores house room pets family
+General|ViewAgenda|
+General|ViewArray|
+General|ViewCarousel|
+General|ViewColumn|
+General|ViewComfy|
+General|ViewComfyAlt|
+General|ViewCompact|
+General|ViewCompactAlt|
+General|ViewCozy|
+General|ViewDay|
+General|ViewHeadline|
+General|ViewInAr|
+General|ViewKanban|
+General|ViewList|
+General|ViewModule|
+General|ViewQuilt|
+General|ViewSidebar|
+General|ViewStream|
+Work|ViewTimeline|work code programming developer job focus productivity
+General|ViewWeek|
+General|Vignette|
+General|Villa|
+Health|Visibility|health sleep medicine doctor heart wellness care
+Health|VisibilityOff|health sleep medicine doctor heart wellness care
+Social|VoiceChat|social friends family call chat love kind
+Social|Voicemail|social friends family call chat love kind
+Quit|VoiceOverOff|quit stop avoid no smoking alcohol sugar phone detox
+General|Volcano|
+General|VolumeDown|
+General|VolumeMute|
+Quit|VolumeOff|quit stop avoid no smoking alcohol sugar phone detox
+General|VolumeUp|
+Mind & Faith|VolunteerActivism|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Home|VpnKey|home clean chores house room pets family
+Home|VpnLock|home clean chores house room pets family
+General|Vrpano|
+Finance|Wallet|money finance budget save savings invest spend
+General|Wallpaper|
+Home|Warehouse|home clean chores house room pets family
+Quit|WarningAmber|quit stop avoid no smoking alcohol sugar phone detox
+Home|Wash|home clean chores house room pets family
+General|Watch|
+General|WatchLater|
+Quit|WatchOff|quit stop avoid no smoking alcohol sugar phone detox
+Health|Water|health sleep medicine doctor heart wellness care
+Health|WaterDamage|health sleep medicine doctor heart wellness care
+Health|WaterDrop|health sleep medicine doctor heart wellness care
+Health|WaterfallChart|health sleep medicine doctor heart wellness care
+Mind & Faith|Waves|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Social|WavingHand|social friends family call chat love kind
+General|WbAuto|
+Work|WbCloudy|work code programming developer job focus productivity
+General|WbIncandescent|
+General|WbIridescent|
+General|WbShade|
+Mind & Faith|WbSunny|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+Mind & Faith|WbTwilight|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|Wc|
+General|Web|
+General|WebAsset|
+Quit|WebAssetOff|quit stop avoid no smoking alcohol sugar phone detox
+General|Webhook|
+General|WebStories|
+Home|Weekend|home clean chores house room pets family
+General|West|
+General|Whatsapp|
+General|Whatshot|
+Mind & Faith|WheelchairPickup|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|WhereToVote|
+General|Widgets|
+General|WidthFull|
+General|WidthNormal|
+General|WidthWide|
+General|Wifi|
+Social|WifiCalling|social friends family call chat love kind
+Social|WifiCalling3|social friends family call chat love kind
+General|WifiChannel|
+General|WifiFind|
+Home|WifiLock|home clean chores house room pets family
+Quit|WifiOff|quit stop avoid no smoking alcohol sugar phone detox
+General|WifiPassword|
+General|WifiProtectedSetup|
+General|WifiTethering|
+General|WifiTetheringError|
+General|WifiTetheringErrorRounded|
+Quit|WifiTetheringOff|quit stop avoid no smoking alcohol sugar phone detox
+Home|Window|home clean chores house room pets family
+General|WindPower|
+Food|WineBar|food water drink coffee meal nutrition diet cook
+General|Woman|
+General|Woman2|
+Work|Work|work code programming developer job focus productivity
+Work|WorkHistory|work code programming developer job focus productivity
+Work|WorkOff|work code programming developer job focus productivity
+Work|WorkOutline|work code programming developer job focus productivity
+Work|WorkspacePremium|work code programming developer job focus productivity
+Work|Workspaces|work code programming developer job focus productivity
+General|WrapText|
+Travel|WrongLocation|travel trip car commute flight walk outdoors
+General|Wysiwyg|
+Mind & Faith|Yard|pray prayer quran mosque faith meditate calm mindfulness gratitude nature
+General|YoutubeSearchedFor|

@@ -1,0 +1,29 @@
+# Gradle & Android build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local machine & IDE configs (never commit)
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.jks
+*.keystore
+google-services.json
+
+# Private development & design workspace artifacts (kept locally only)
+.stitch/
+brand/
+docs/
+graphify-out/
+previews/
+scratch/
