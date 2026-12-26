@@ -10,6 +10,11 @@ export interface SupabaseUserSession {
   refreshToken: string;
 }
 
+export interface SupabaseStoreHooks {
+  loadRefreshToken?: () => Promise<string>;
+  onSessionRefreshed?: (nextSession: SupabaseUserSession) => Promise<void>;
+}
+
 export interface UserTomoStore {
   readonly email: string;
   load(signal?: AbortSignal): Promise<TomoBackupSnapshot>;
@@ -44,7 +49,7 @@ function parseSupabaseAuthError(rawText: string, status: number): string {
     const msg = parsed.error_description || parsed.msg || parsed.message || parsed.error;
     if (msg) {
       if (msg.toLowerCase().includes("invalid login credentials")) {
-        return "Incorrect email or password. Use the same account you created in Tomo Android → Settings → Cloud Sync.";
+        return "Incorrect email or password. Use the same account you created in Tomo Android -> Settings -> Cloud Sync.";
       }
       if (msg.toLowerCase().includes("email not confirmed")) {
         return "Your email is not confirmed yet. Check your inbox or confirm it in Supabase, then try again.";
@@ -143,15 +148,30 @@ export async function refreshSupabaseSession(
   };
 }
 
-export function createUserSupabaseStore(env: WorkerEnv, initialSession: SupabaseUserSession): UserTomoStore {
+export function createUserSupabaseStore(
+  env: WorkerEnv,
+  initialSession: SupabaseUserSession,
+  hooks: SupabaseStoreHooks = {}
+): UserTomoStore {
   const baseUrl = supabaseBaseUrl(env);
   const anonKey = env.TOMO_SUPABASE_ANON_KEY;
   let session: SupabaseUserSession = { ...initialSession };
 
   async function tryRefresh(signal?: AbortSignal): Promise<boolean> {
-    if (!session.refreshToken) return false;
+    let activeRefresh = session.refreshToken;
+    if (!activeRefresh && hooks.loadRefreshToken) {
+      activeRefresh = await hooks.loadRefreshToken();
+    }
+    if (!activeRefresh) return false;
     try {
-      session = await refreshSupabaseSession(env, session.refreshToken, signal);
+      const refreshed = await refreshSupabaseSession(env, activeRefresh, signal);
+      session = {
+        ...refreshed,
+        email: refreshed.email || session.email
+      };
+      if (hooks.onSessionRefreshed) {
+        await hooks.onSessionRefreshed(session);
+      }
       return true;
     } catch {
       return false;

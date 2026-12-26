@@ -6,6 +6,6 @@
     android:fontFamily="monospace"
     android:includeFontPadding="false"
     android:maxLines="1"
-    android:textColor="#141619"
+    android:textColor="@color/widget_ink_primary"
     android:textSize="22sp"
     android:textStyle="bold" />

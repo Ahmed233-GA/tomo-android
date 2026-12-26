@@ -12,6 +12,7 @@ captures/
 
 # Local machine & IDE configs (never commit)
 local.properties
+keystore.properties
 .idea/
 *.iml
 .DS_Store

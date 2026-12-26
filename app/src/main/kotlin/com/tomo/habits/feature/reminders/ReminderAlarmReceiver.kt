@@ -1,18 +1,14 @@
 package com.tomo.habits.feature.reminders
 
-import android.Manifest
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.provider.CalendarContract
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
-import androidx.core.content.ContextCompat
 import com.tomo.habits.MainActivity
 import com.tomo.habits.R
 import com.tomo.habits.TomoApplication
@@ -24,6 +20,7 @@ import com.tomo.habits.core.domain.HabitEntry
 import com.tomo.habits.core.domain.HabitLogType
 import com.tomo.habits.core.domain.NotificationMode
 import com.tomo.habits.core.domain.ReminderMath
+import com.tomo.habits.feature.calendar.CalendarEventQuery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,7 +95,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // Calendar-aware smart delay: defer to eventEnd + 5m (capped at MAX_SMART_DEFERRALS = 2)
+        // Calendar-aware smart delay: defer to eventEnd + 5m + deterministic stagger to avoid collisions
         if (settings.smartGapDelayEnabled &&
             habit.smartGapDelayEnabled &&
             !isSnooze &&
@@ -106,16 +103,21 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         ) {
             val todayEndMillis = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
             val events = queryTodayBusyCalendarEvents(context, settings, today, zoneId)
-            val smartTriggerMillis = FreeGapScanner.computeSmartDelayTriggerMillis(events, nowMillis)
-            if (smartTriggerMillis != null && smartTriggerMillis <= todayEndMillis) {
+            val rawSmartTrigger = FreeGapScanner.computeSmartDelayTriggerMillis(events, nowMillis)
+            if (rawSmartTrigger != null && rawSmartTrigger <= todayEndMillis) {
+                val staggeredTrigger = ReminderMath.staggerPostMeetingTriggerMillis(
+                    baseTriggerMillis = rawSmartTrigger,
+                    habitId = habitId,
+                    dayEndMillis = todayEndMillis
+                )
                 val scheduled = scheduler.scheduleSmartDelay(
                     habitId = habitId,
                     reminderId = reminderId,
-                    triggerAtMillis = smartTriggerMillis,
+                    triggerAtMillis = staggeredTrigger,
                     deferCount = deferCount + 1
                 )
                 if (scheduled) {
-                    Log.i(TAG, "Smart-delayed habit=${habit.name} to $smartTriggerMillis (defer=${deferCount + 1})")
+                    Log.i(TAG, "Smart-delayed habit=${habit.name} to $staggeredTrigger (defer=${deferCount + 1})")
                     return
                 }
             }
@@ -146,6 +148,8 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         private const val TAG = "TomoReminderReceiver"
         private const val RECEIVER_TIMEOUT_MS = 7_500L
         private const val NOTIFICATION_ID_BASE = 20_000
+        const val SUMMARY_NOTIFICATION_ID = 19_999
+        const val REMINDER_NOTIFICATION_GROUP = "com.tomo.habits.REMINDER_GROUP"
 
         fun notificationIdForHabit(habitId: Long): Int {
             val key = if (habitId > 0L) (habitId.toInt() and 0x0FFF) else 9_999
@@ -153,7 +157,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         }
 
         /**
-         * Public preview helper for Settings so users can test all 3 notification modes live with 1 tap.
+         * Public preview helper for Settings so users can test active notification styles live with 1 tap.
          */
         fun previewNotification(
             context: Context,
@@ -190,10 +194,12 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             reminderId: Long,
             mode: NotificationMode,
             isPreview: Boolean,
-            channelId: String = NotificationChannels.CHANNEL_HABIT_REMINDERS
+            channelId: String = NotificationChannels.CHANNEL_HABIT_REMINDERS,
+            silentUpdate: Boolean = false
         ) {
             val notificationId = notificationIdForHabit(habit.id)
-            val subtitle = buildSubtitle(habit, todayEntry, mode, isPreview)
+            val subtitle = buildSubtitle(context, habit, todayEntry, mode, isPreview)
+            val isCounter = habit.logType == HabitLogType.COUNTER
 
             val contentIntent = when (mode) {
                 NotificationMode.TOP_SHADE_INLINE -> {
@@ -207,11 +213,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                 }
-                NotificationMode.BOTTOM_QUICK_LOG_SHEET,
-                NotificationMode.FULL_SCREEN_FOCUS_CARD -> {
+                NotificationMode.BOTTOM_QUICK_LOG_SHEET -> {
                     val overlayIntent = Intent(context, ReminderOverlayActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
                             Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                         putExtra(ReminderOverlayActivity.EXTRA_HABIT_ID, habit.id)
                         putExtra(ReminderOverlayActivity.EXTRA_REMINDER_ID, reminderId)
@@ -223,7 +228,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                             putExtra(ReminderOverlayActivity.EXTRA_PREVIEW_LOG_TYPE, habit.logType.name)
                             putExtra(ReminderOverlayActivity.EXTRA_PREVIEW_TARGET, habit.targetValue)
                             putExtra(ReminderOverlayActivity.EXTRA_PREVIEW_UNIT, habit.unit)
-                            putExtra(ReminderOverlayActivity.EXTRA_PREVIEW_CUE, habit.question.ifBlank { habit.personalCue })
+                            putExtra(ReminderOverlayActivity.EXTRA_PREVIEW_CUE, habit.effectivePrompt)
                         }
                     }
                     PendingIntent.getActivity(
@@ -237,12 +242,12 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
 
             val publicPlaceholder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_stat_tomo)
-                .setContentTitle("Tomo")
-                .setContentText("Habit reminder")
+                .setContentTitle(context.getString(R.string.app_name))
+                .setContentText(context.getString(R.string.rem_public_placeholder))
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .build()
 
-            val promptText = habit.question.trim().ifBlank { habit.personalCue.trim() }
+            val promptText = habit.effectivePrompt
             val builder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_stat_tomo)
                 .setContentTitle(habit.name)
@@ -251,7 +256,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicPlaceholder)
-                .setAutoCancel(true)
+                .setAutoCancel(!(mode == NotificationMode.TOP_SHADE_INLINE && isCounter))
+                .setSilent(silentUpdate)
+                .setOnlyAlertOnce(silentUpdate)
+                .setGroup(REMINDER_NOTIFICATION_GROUP)
                 .setContentIntent(contentIntent)
 
             if (promptText.isNotBlank()) {
@@ -261,10 +269,13 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 )
             }
 
-            // Mode 1 adds native RemoteInput inline reply using an EXPLICIT Intent + FLAG_MUTABLE (Android 14+ safe)
-            if (mode == NotificationMode.TOP_SHADE_INLINE) {
+            // Primary action:
+            // - Mode 1 MANUAL_NOTE: RemoteInput inline Log
+            // - COUNTER: +1 (keeps Mode 1 open until target reached)
+            // - CHECK / Mode 2: Done
+            if (mode == NotificationMode.TOP_SHADE_INLINE && habit.logType == HabitLogType.MANUAL_NOTE) {
                 val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_INLINE_REPLY)
-                    .setLabel("Log note or value…")
+                    .setLabel(context.getString(R.string.rem_inline_reply_hint))
                     .build()
 
                 val replyIntent = Intent(context, NotificationActionReceiver::class.java).apply {
@@ -279,35 +290,43 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     replyIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 )
-                val replyAction = NotificationCompat.Action.Builder(0, "Log", replyPendingIntent)
+                val replyAction = NotificationCompat.Action.Builder(
+                    0,
+                    context.getString(R.string.today_status_tap_log),
+                    replyPendingIntent
+                )
                     .addRemoteInput(remoteInput)
                     .setAllowGeneratedReplies(false)
                     .build()
                 builder.addAction(replyAction)
+            } else {
+                val primaryIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+                    action = if (isCounter) {
+                        NotificationActionReceiver.ACTION_INCREMENT
+                    } else {
+                        NotificationActionReceiver.ACTION_DONE
+                    }
+                    putExtra(NotificationActionReceiver.EXTRA_HABIT_ID, habit.id)
+                    putExtra(NotificationActionReceiver.EXTRA_REMINDER_ID, reminderId)
+                    putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+                }
+                val primaryPendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    notificationId * 10 + 1,
+                    primaryIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val primaryLabel = if (isCounter) "+1" else context.getString(R.string.common_done)
+                builder.addAction(0, primaryLabel, primaryPendingIntent)
             }
 
-            // Primary quick shade action: Done ✓ (or +1 for COUNTER)
-            val isCounter = habit.logType == HabitLogType.COUNTER
-            val primaryIntent = Intent(context, NotificationActionReceiver::class.java).apply {
-                action = if (isCounter) NotificationActionReceiver.ACTION_INCREMENT else NotificationActionReceiver.ACTION_DONE
-                putExtra(NotificationActionReceiver.EXTRA_HABIT_ID, habit.id)
-                putExtra(NotificationActionReceiver.EXTRA_REMINDER_ID, reminderId)
-                putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
-            }
-            val primaryPendingIntent = PendingIntent.getBroadcast(
-                context,
-                notificationId * 10 + 1,
-                primaryIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            builder.addAction(0, if (isCounter) "+1" else "Done ✓", primaryPendingIntent)
-
-            // Secondary quick shade action: Snooze 20m
+            // Secondary action: Snooze (15m, meeting-aware)
             val snoozeIntent = Intent(context, NotificationActionReceiver::class.java).apply {
                 action = NotificationActionReceiver.ACTION_SNOOZE
                 putExtra(NotificationActionReceiver.EXTRA_HABIT_ID, habit.id)
                 putExtra(NotificationActionReceiver.EXTRA_REMINDER_ID, reminderId)
                 putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+                putExtra(NotificationActionReceiver.EXTRA_SNOOZE_MINUTES, ReminderScheduler.DEFAULT_SNOOZE_MINUTES)
             }
             val snoozePendingIntent = PendingIntent.getBroadcast(
                 context,
@@ -315,150 +334,114 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 snoozeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Snooze 20m", snoozePendingIntent)
+            val snoozeLabel = "${context.getString(R.string.common_snooze)} ${context.getString(R.string.rem_snooze_15m)}"
+            builder.addAction(0, snoozeLabel, snoozePendingIntent)
+
+            // Tertiary action: Skip (Rest Day) — attached to Mode 1 and Mode 2 shade notifications
+            val skipIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_SKIP
+                putExtra(NotificationActionReceiver.EXTRA_HABIT_ID, habit.id)
+                putExtra(NotificationActionReceiver.EXTRA_REMINDER_ID, reminderId)
+                putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+            }
+            val skipPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId * 10 + 3,
+                skipIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, context.getString(R.string.common_skip), skipPendingIntent)
 
             try {
-                NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+                val nmCompat = NotificationManagerCompat.from(context)
+                nmCompat.notify(notificationId, builder.build())
+                updateGroupSummaryIfNeeded(context, channelId)
                 Log.i(TAG, "Posted notification id=$notificationId mode=$mode habit=${habit.name} preview=$isPreview")
             } catch (se: SecurityException) {
                 Log.w(TAG, "Notification permission revoked during notify()", se)
             }
         }
 
+        internal fun updateGroupSummaryIfNeeded(context: Context, channelId: String? = null) {
+            val sysManager = context.getSystemService(NotificationManager::class.java) ?: return
+            val activeGrouped = sysManager.activeNotifications.orEmpty().filter { sbn ->
+                sbn.id != SUMMARY_NOTIFICATION_ID &&
+                    sbn.notification.group == REMINDER_NOTIFICATION_GROUP
+            }
+            val nmCompat = NotificationManagerCompat.from(context)
+            if (activeGrouped.size >= 2) {
+                val summaryChannel = channelId ?: NotificationChannels.reminderChannelId(null, false)
+                val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val summaryPending = PendingIntent.getActivity(
+                    context,
+                    SUMMARY_NOTIFICATION_ID,
+                    openAppIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val summary = NotificationCompat.Builder(context, summaryChannel)
+                    .setSmallIcon(R.drawable.ic_stat_tomo)
+                    .setContentTitle(context.getString(R.string.rem_group_summary_title, activeGrouped.size))
+                    .setContentText(context.getString(R.string.rem_group_summary_body))
+                    .setGroup(REMINDER_NOTIFICATION_GROUP)
+                    .setGroupSummary(true)
+                    .setSilent(true)
+                    .setAutoCancel(true)
+                    .setContentIntent(summaryPending)
+                    .build()
+                runCatching { nmCompat.notify(SUMMARY_NOTIFICATION_ID, summary) }
+            } else {
+                runCatching { nmCompat.cancel(SUMMARY_NOTIFICATION_ID) }
+            }
+        }
+
         private fun buildSubtitle(
+            context: Context,
             habit: Habit,
             todayEntry: HabitEntry?,
             mode: NotificationMode,
             isPreview: Boolean
         ): String {
             val base = when (habit.logType) {
-                HabitLogType.CHECK -> "Ready for today's check-in"
+                HabitLogType.CHECK -> context.getString(R.string.rem_subtitle_check)
                 HabitLogType.COUNTER -> {
                     val cur = (todayEntry?.value ?: 0.0).toInt()
                     val target = habit.targetValue.toInt().coerceAtLeast(1)
-                    val unit = habit.unit.ifBlank { "times" }
-                    "$cur / $target $unit today"
+                    val unit = habit.unit.ifBlank { context.getString(R.string.rem_times_unit) }
+                    context.getString(R.string.rem_subtitle_counter, cur, target, unit)
                 }
                 HabitLogType.MANUAL_NOTE -> {
                     val cur = (todayEntry?.value ?: 0.0).toInt()
                     val target = habit.targetValue.toInt().coerceAtLeast(1)
                     if (habit.targetValue > 1.0) {
-                        val unit = habit.unit.ifBlank { "units" }
-                        "$cur / $target $unit · Tap to log"
+                        val unit = habit.unit.ifBlank { context.getString(R.string.rem_units_unit) }
+                        context.getString(R.string.rem_subtitle_manual_target, cur, target, unit)
                     } else {
-                        "Tap to log a quick note"
+                        context.getString(R.string.rem_subtitle_manual_note)
                     }
                 }
             }
             if (!isPreview) return base
             val modeTag = when (mode) {
-                NotificationMode.TOP_SHADE_INLINE -> "Preview · Shade Inline"
-                NotificationMode.BOTTOM_QUICK_LOG_SHEET -> "Preview · Tap to open Quick Sheet"
-                NotificationMode.FULL_SCREEN_FOCUS_CARD -> "Preview · Tap to open Focus Card"
+                NotificationMode.TOP_SHADE_INLINE -> context.getString(R.string.rem_preview_shade)
+                NotificationMode.BOTTOM_QUICK_LOG_SHEET -> context.getString(R.string.rem_preview_sheet)
             }
             return "$modeTag · $base"
         }
 
-        /**
-         * Inline lightweight CalendarContract.Instances helper so feature/reminders has ZERO
-         * cross-package dependency on feature/calendar.
-         */
         internal fun queryTodayBusyCalendarEvents(
             context: Context,
             settings: AppSettings,
             today: LocalDate = LocalDate.now(),
             zoneId: ZoneId = ZoneId.systemDefault()
         ): List<CalendarEventBlock> {
-            val hasReadPermission = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_CALENDAR
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!hasReadPermission) return emptyList()
-
-            val dayStart = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
-            val dayEnd = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
-            val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
-            ContentUris.appendId(uriBuilder, dayStart)
-            ContentUris.appendId(uriBuilder, dayEnd)
-
-            val projection = arrayOf(
-                CalendarContract.Instances.EVENT_ID,
-                CalendarContract.Instances.CALENDAR_ID,
-                CalendarContract.Instances.TITLE,
-                CalendarContract.Instances.BEGIN,
-                CalendarContract.Instances.END,
-                CalendarContract.Instances.ALL_DAY,
-                CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
-                CalendarContract.Instances.STATUS,
-                CalendarContract.Instances.SELF_ATTENDEE_STATUS,
-                CalendarContract.Instances.AVAILABILITY
+            return CalendarEventQuery.queryTodayBusyEvents(
+                context = context,
+                visibleCalendarIds = settings.visibleCalendarIds,
+                today = today,
+                zoneId = zoneId
             )
-
-            return try {
-                val results = mutableListOf<CalendarEventBlock>()
-                context.contentResolver.query(
-                    uriBuilder.build(),
-                    projection,
-                    "${CalendarContract.Instances.VISIBLE} = 1",
-                    null,
-                    "${CalendarContract.Instances.BEGIN} ASC"
-                )?.use { cursor ->
-                    val idxEventId = cursor.getColumnIndex(CalendarContract.Instances.EVENT_ID)
-                    val idxCalId = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_ID)
-                    val idxTitle = cursor.getColumnIndex(CalendarContract.Instances.TITLE)
-                    val idxBegin = cursor.getColumnIndex(CalendarContract.Instances.BEGIN)
-                    val idxEnd = cursor.getColumnIndex(CalendarContract.Instances.END)
-                    val idxAllDay = cursor.getColumnIndex(CalendarContract.Instances.ALL_DAY)
-                    val idxCalName = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
-                    val idxStatus = cursor.getColumnIndex(CalendarContract.Instances.STATUS)
-                    val idxAttendee = cursor.getColumnIndex(CalendarContract.Instances.SELF_ATTENDEE_STATUS)
-                    val idxAvailability = cursor.getColumnIndex(CalendarContract.Instances.AVAILABILITY)
-
-                    while (cursor.moveToNext()) {
-                        val status = if (idxStatus >= 0) cursor.getInt(idxStatus) else CalendarContract.Events.STATUS_CONFIRMED
-                        val attendeeStatus = if (idxAttendee >= 0) cursor.getInt(idxAttendee) else CalendarContract.Attendees.ATTENDEE_STATUS_ACCEPTED
-                        val availability = if (idxAvailability >= 0) cursor.getInt(idxAvailability) else CalendarContract.Events.AVAILABILITY_BUSY
-
-                        if (status == CalendarContract.Events.STATUS_CANCELED) continue
-                        if (attendeeStatus == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
-                        if (availability == CalendarContract.Events.AVAILABILITY_FREE) continue
-
-                        val calId = if (idxCalId >= 0) cursor.getLong(idxCalId) else 0L
-                        if (settings.visibleCalendarIds.isNotEmpty() && calId !in settings.visibleCalendarIds) {
-                            continue
-                        }
-                        val calName = if (idxCalName >= 0) cursor.getString(idxCalName).orEmpty() else ""
-                        val isTomoMirror = (settings.habitsCalendarId != null && calId == settings.habitsCalendarId) ||
-                            calName.equals("Habits", ignoreCase = true) ||
-                            calName.equals("Tomo Habits", ignoreCase = true)
-
-                        val allDay = idxAllDay >= 0 && cursor.getInt(idxAllDay) == 1
-                        val startMs = if (idxBegin >= 0) cursor.getLong(idxBegin) else 0L
-                        val endMs = if (idxEnd >= 0) cursor.getLong(idxEnd) else 0L
-                        if (endMs <= startMs) continue
-
-                        results.add(
-                            CalendarEventBlock(
-                                eventId = if (idxEventId >= 0) cursor.getLong(idxEventId) else 0L,
-                                calendarId = calId,
-                                title = if (idxTitle >= 0) cursor.getString(idxTitle).orEmpty().ifBlank { "Busy" } else "Busy",
-                                startMillis = startMs,
-                                endMillis = endMs,
-                                allDay = allDay,
-                                calendarName = calName,
-                                isTomoMirror = isTomoMirror
-                            )
-                        )
-                    }
-                }
-                results
-            } catch (se: SecurityException) {
-                Log.w(TAG, "READ_CALENDAR permission missing during query", se)
-                emptyList()
-            } catch (t: Throwable) {
-                Log.w(TAG, "CalendarContract query failed", t)
-                emptyList()
-            }
         }
     }
 }

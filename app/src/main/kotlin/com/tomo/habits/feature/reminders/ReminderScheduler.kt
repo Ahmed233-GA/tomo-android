@@ -44,10 +44,23 @@ class ReminderScheduler(private val context: Context) {
             nowMillis = System.currentTimeMillis(),
             snoozeMinutes = snoozeMinutes
         )
+        return scheduleSnoozeAtMillis(
+            habitId = habitId,
+            reminderId = reminderId,
+            triggerAtMillis = triggerAt
+        )
+    }
+
+    fun scheduleSnoozeAtMillis(
+        habitId: Long,
+        reminderId: Long,
+        triggerAtMillis: Long
+    ): Boolean {
+        val safeTrigger = maxOf(triggerAtMillis, System.currentTimeMillis() + 60_000L)
         return scheduleAtMillis(
             reminderId = reminderId,
             habitId = habitId,
-            triggerAtMillis = triggerAt,
+            triggerAtMillis = safeTrigger,
             isSnooze = true,
             isSmartDelay = false,
             deferCount = 0
@@ -169,7 +182,7 @@ class ReminderScheduler(private val context: Context) {
         private const val SNOOZE_REQUEST_OFFSET = 1_000_000
         private const val SMART_DELAY_REQUEST_OFFSET = 2_000_000
 
-        const val DEFAULT_SNOOZE_MINUTES = 20
+        const val DEFAULT_SNOOZE_MINUTES = 15
         const val MAX_SMART_DEFERRALS = 2
 
         const val ACTION_REMINDER_TRIGGER = "com.tomo.habits.ACTION_REMINDER_TRIGGER"

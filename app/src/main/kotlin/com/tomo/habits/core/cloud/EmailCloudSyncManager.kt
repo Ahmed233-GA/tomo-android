@@ -14,18 +14,47 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 /**
- * Supabase REST config for Tomo free Email Sign-In & Cloud Backup Sync (Option B).
- * Uses Cadence's verified publishable Supabase instance by default; users can override
- * URL & Anon Key in Settings -> Cloud Sync.
+ * Supabase REST config for Tomo opt-in BYO-Supabase Email Sign-In & Cloud Backup Sync (Option A).
+ * Defaults come from flavor-specific [FlavorCloudDefaults] (empty in Play Store builds).
  */
 object CloudSyncConfig {
-    const val DEFAULT_SUPABASE_URL = "https://uhnqtcfxinvgdgdhiioo.supabase.co"
-    const val DEFAULT_SUPABASE_ANON_KEY = "sb_publishable_mQK1Ji3zNyb1Xzw_ja81qw_31ogf4j4"
+    val DEFAULT_SUPABASE_URL: String get() = FlavorCloudDefaults.defaultSupabaseUrl
+    val DEFAULT_SUPABASE_ANON_KEY: String get() = FlavorCloudDefaults.defaultSupabaseAnonKey
     const val BACKUPS_TABLE = "tomo_backups"
+
+    fun normalizeServerUrl(raw: String): String {
+        return raw.trim()
+            .removeSuffix("/rest/v1/")
+            .removeSuffix("/rest/v1")
+            .trimEnd('/')
+    }
+
+    fun isValidHttpsServerUrl(raw: String): Boolean {
+        val cleaned = normalizeServerUrl(raw)
+        if (!cleaned.startsWith("https://")) return false
+        return runCatching {
+            val uri = URI(cleaned)
+            uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
+    }
 }
+
+class CloudHttpException(
+    val statusCode: Int,
+    message: String
+) : IllegalStateException(message) {
+    val isUnauthorized: Boolean get() = statusCode == 401
+    val isConflict: Boolean get() = statusCode == 409 || statusCode == 412
+}
+
+data class RemoteBackupSnapshot(
+    val payload: String,
+    val updatedAtMs: Long
+)
 
 data class CloudAccountSession(
     val email: String = "",
@@ -37,7 +66,9 @@ data class CloudAccountSession(
     val lastSyncedEpochMs: Long = 0L
 ) {
     val isSignedIn: Boolean get() = email.isNotBlank() && accessToken.isNotBlank() && userId.isNotBlank()
-    val isServerConfigured: Boolean get() = serverUrl.isNotBlank() && anonKey.isNotBlank()
+    val isServerConfigured: Boolean get() = CloudSyncConfig.isValidHttpsServerUrl(serverUrl) && anonKey.isNotBlank()
+    val customSupabaseUrl: String get() = serverUrl
+    val customSupabaseAnonKey: String get() = anonKey
 }
 
 data class AuthResult(
@@ -46,8 +77,8 @@ data class AuthResult(
 )
 
 /**
- * 100% Free Email Sign-In & Cloud Backup Sync using standard Supabase REST (GoTrue + PostgREST).
- * Zero Firebase, zero Google Play Services — pure Kotlin HttpURLConnection on Dispatchers.IO.
+ * Pure-Kotlin Supabase REST client (GoTrue + PostgREST + Edge Functions) for BYO-Supabase sync.
+ * Zero Firebase, zero Google Play Services — runs strictly on [Dispatchers.IO] over HTTPS.
  */
 class EmailCloudSyncManager {
 
@@ -61,7 +92,7 @@ class EmailCloudSyncManager {
     ): Result<AuthResult> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = validateServerUrl(serverUrl)
-            require(anonKey.isNotBlank()) { "Supabase Anon Key is required" }
+            require(anonKey.isNotBlank()) { "Supabase publishable key is required" }
             require(email.contains("@")) { "Please enter a valid email address" }
             require(password.length >= 6) { "Password must be at least 6 characters" }
 
@@ -109,7 +140,7 @@ class EmailCloudSyncManager {
     ): Result<CloudAccountSession> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = validateServerUrl(serverUrl)
-            require(anonKey.isNotBlank()) { "Supabase Anon Key is required" }
+            require(anonKey.isNotBlank()) { "Supabase publishable key is required" }
             require(email.contains("@")) { "Please enter a valid email address" }
             require(password.isNotEmpty()) { "Please enter your password" }
 
@@ -149,10 +180,62 @@ class EmailCloudSyncManager {
         }
     }
 
+    suspend fun sendPasswordReset(
+        serverUrl: String = CloudSyncConfig.DEFAULT_SUPABASE_URL,
+        anonKey: String = CloudSyncConfig.DEFAULT_SUPABASE_ANON_KEY,
+        email: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanUrl = validateServerUrl(serverUrl)
+            require(anonKey.isNotBlank()) { "Supabase publishable key is required" }
+            require(email.contains("@")) { "Please enter a valid email address" }
+
+            val body = buildJsonObject {
+                put("email", email.trim())
+            }.toString()
+
+            httpRequest(
+                method = "POST",
+                url = "$cleanUrl/auth/v1/recover",
+                headers = mapOf(
+                    "apikey" to anonKey.trim(),
+                    "Content-Type" to "application/json"
+                ),
+                body = body
+            )
+            Unit
+        }
+    }
+
+    /**
+     * Permanently deletes the signed-in cloud account and its backup row via the
+     * user's BYO-Supabase `delete-account` Edge Function (`POST /functions/v1/delete-account`).
+     */
+    suspend fun deleteCloudAccount(session: CloudAccountSession): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(session.isSignedIn) { "Sign in with email first" }
+            val cleanUrl = validateServerUrl(session.serverUrl)
+            require(session.anonKey.isNotBlank()) { "Supabase publishable key is required" }
+
+            httpRequest(
+                method = "POST",
+                url = "$cleanUrl/functions/v1/delete-account",
+                headers = mapOf(
+                    "apikey" to session.anonKey.trim(),
+                    "Authorization" to "Bearer ${session.accessToken}",
+                    "Content-Type" to "application/json"
+                ),
+                body = "{}"
+            )
+            Unit
+        }
+    }
+
     suspend fun refreshSession(session: CloudAccountSession): Result<CloudAccountSession> = withContext(Dispatchers.IO) {
         runCatching {
             require(session.refreshToken.isNotBlank()) { "No refresh token available" }
             val cleanUrl = validateServerUrl(session.serverUrl)
+            require(session.anonKey.isNotBlank()) { "Supabase publishable key is required" }
             val body = buildJsonObject {
                 put("refresh_token", session.refreshToken)
             }.toString()
@@ -161,7 +244,7 @@ class EmailCloudSyncManager {
                 method = "POST",
                 url = "$cleanUrl/auth/v1/token?grant_type=refresh_token",
                 headers = mapOf(
-                    "apikey" to session.anonKey,
+                    "apikey" to session.anonKey.trim(),
                     "Content-Type" to "application/json"
                 ),
                 body = body
@@ -181,69 +264,81 @@ class EmailCloudSyncManager {
 
     suspend fun uploadBackup(
         session: CloudAccountSession,
-        backupJson: String
+        backupJson: String,
+        updatedAtMs: Long = System.currentTimeMillis()
     ): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             require(session.isSignedIn) { "Sign in with email first" }
             val cleanUrl = validateServerUrl(session.serverUrl)
-            val now = System.currentTimeMillis()
+            require(session.anonKey.isNotBlank()) { "Supabase publishable key is required" }
             val body = buildJsonObject {
                 put("user_id", session.userId)
                 put("payload", backupJson)
-                put("updated_at_ms", now)
+                put("updated_at_ms", updatedAtMs)
             }.toString()
 
             httpRequest(
                 method = "POST",
                 url = "$cleanUrl/rest/v1/${CloudSyncConfig.BACKUPS_TABLE}?on_conflict=user_id",
                 headers = mapOf(
-                    "apikey" to session.anonKey,
+                    "apikey" to session.anonKey.trim(),
                     "Authorization" to "Bearer ${session.accessToken}",
                     "Content-Type" to "application/json",
                     "Prefer" to "resolution=merge-duplicates,return=minimal"
                 ),
                 body = body
             )
-            now
+            updatedAtMs
         }
     }
 
     suspend fun downloadBackup(session: CloudAccountSession): Result<String> =
         downloadBackupWithTimestamp(session).map { it.first }
 
-    /** Downloads latest cloud backup along with its server updated_at_ms (used for 2-way MCP Auto-Sync). */
-    suspend fun downloadBackupWithTimestamp(
+    /**
+     * Fetches the remote backup row if present, returning `Result.success(null)` when
+     * the account is authenticated and reachable but has no cloud backup row yet.
+     */
+    suspend fun fetchRemoteBackupOrNull(
         session: CloudAccountSession
-    ): Result<Pair<String, Long>> = withContext(Dispatchers.IO) {
+    ): Result<RemoteBackupSnapshot?> = withContext(Dispatchers.IO) {
         runCatching {
             require(session.isSignedIn) { "Sign in with email first" }
             val cleanUrl = validateServerUrl(session.serverUrl)
+            require(session.anonKey.isNotBlank()) { "Supabase publishable key is required" }
             val response = httpRequest(
                 method = "GET",
-                url = "$cleanUrl/rest/v1/${CloudSyncConfig.BACKUPS_TABLE}?user_id=eq.${session.userId}&select=payload,updated_at_ms",
+                url = "$cleanUrl/rest/v1/${CloudSyncConfig.BACKUPS_TABLE}?user_id=eq.${session.userId}&select=payload,updated_at_ms&limit=1",
                 headers = mapOf(
-                    "apikey" to session.anonKey,
+                    "apikey" to session.anonKey.trim(),
                     "Authorization" to "Bearer ${session.accessToken}"
                 ),
                 body = null
             )
             val arr: JsonArray = json.parseToJsonElement(response).jsonArray
-            require(arr.isNotEmpty()) { "No cloud backup found yet for ${session.email}" }
+            if (arr.isEmpty()) return@runCatching null
             val row: JsonObject = arr.first().jsonObject
             val payload = row["payload"]?.jsonPrimitive?.content
                 ?: error("Cloud backup payload is empty")
             val updatedAt = row["updated_at_ms"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-            payload to updatedAt
+            RemoteBackupSnapshot(payload = payload, updatedAtMs = updatedAt)
+        }
+    }
+
+    /** Downloads latest cloud backup along with its server updated_at_ms (used for 2-way MCP Auto-Sync). */
+    suspend fun downloadBackupWithTimestamp(
+        session: CloudAccountSession
+    ): Result<Pair<String, Long>> {
+        return fetchRemoteBackupOrNull(session).mapCatching { snapshot ->
+            val found = snapshot ?: error("No cloud backup found yet for ${session.email}")
+            found.payload to found.updatedAtMs
         }
     }
 
     private fun validateServerUrl(raw: String): String {
-        val trimmed = raw.trim()
-            .removeSuffix("/rest/v1/")
-            .removeSuffix("/rest/v1")
-            .trimEnd('/')
-        require(trimmed.startsWith("https://")) {
-            "Cloud sync server is not configured"
+        val trimmed = CloudSyncConfig.normalizeServerUrl(raw)
+        require(CloudSyncConfig.isValidHttpsServerUrl(trimmed)) {
+            "Cloud sync server URL must be a valid https:// address"
         }
         return trimmed
     }
@@ -273,7 +368,7 @@ class EmailCloudSyncManager {
 
             if (code !in 200..299) {
                 val msg = extractErrorMessage(text).ifBlank { "HTTP $code" }
-                error(msg)
+                throw CloudHttpException(code, msg)
             }
             return text
         } finally {

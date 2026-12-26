@@ -72,6 +72,8 @@ import com.tomo.habits.core.domain.HabitStrengthCalculator
 import com.tomo.habits.core.domain.ScheduleEvaluator
 import com.tomo.habits.core.domain.StreakCalculator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -79,11 +81,12 @@ internal val KEY_PINNED_HABIT_ID = longPreferencesKey("pinned_habit_id")
 internal val KEY_PINNED_REVISION = intPreferencesKey("pinned_widget_revision")
 private val ACTION_KEY_HABIT_ID = ActionParameters.Key<Long>("pinned_action_habit_id")
 
-private const val GRID_BITMAP_WIDTH = 360
-private const val GRID_BITMAP_HEIGHT = 120
-private const val GRID_COLS = 12
 private const val GRID_ROWS = 4
-private const val GRID_TOTAL_DAYS = GRID_COLS * GRID_ROWS
+private const val GRID_COLS_WIDE = 12
+private const val GRID_COLS_COMPACT = 8
+private const val GRID_BITMAP_WIDTH_WIDE = 360
+private const val GRID_BITMAP_WIDTH_COMPACT = 240
+private const val GRID_BITMAP_HEIGHT = 120
 
 class PinnedHabitGlanceWidget : GlanceAppWidget() {
 
@@ -110,44 +113,44 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
             val pinnedHabitId = prefs[KEY_PINNED_HABIT_ID] ?: -1L
             val revision = prefs[KEY_PINNED_REVISION] ?: 0
             val size = LocalSize.current
+            val isCompact = size.width < 220.dp
             val isDark = context.isWidgetDarkTheme()
             val today = LocalDate.now()
             val todayEpoch = today.toEpochDay()
 
-            val habits = if (app != null) {
-                app.container.habitRepository.observeActiveHabits()
-                    .collectAsState(initial = initial.habits).value
+            // Scoped single-habit Room observation (never observeAllEntries!)
+            val pinnedHabit = if (app != null && pinnedHabitId > 0L) {
+                remember(pinnedHabitId) {
+                    app.container.habitRepository.observeHabitById(pinnedHabitId)
+                }.collectAsState(initial = initial.pinnedHabit).value
+                    ?.takeIf { !it.isArchived }
             } else {
-                initial.habits
+                initial.pinnedHabit?.takeIf { !it.isArchived && it.id == pinnedHabitId }
             }
-            val entries = if (app != null) {
-                app.container.habitRepository.observeAllEntries()
-                    .collectAsState(initial = initial.entries).value
+
+            val habitEntries = if (app != null && pinnedHabitId > 0L) {
+                remember(pinnedHabitId) {
+                    app.container.habitRepository.observeEntriesForHabit(pinnedHabitId)
+                }.collectAsState(initial = initial.entries).value
             } else {
-                initial.entries
+                remember { flowOf(emptyList<HabitEntry>()) }.collectAsState(initial = emptyList()).value
             }
 
-            val pinnedHabit = remember(habits, pinnedHabitId) {
-                if (pinnedHabitId > 0L) habits.firstOrNull { it.id == pinnedHabitId } else null
+            val entriesByDay = remember(habitEntries) {
+                habitEntries.associateBy { it.epochDay }
             }
 
-            val entriesByDay = remember(entries, pinnedHabit?.id) {
-                if (pinnedHabit == null) {
-                    emptyMap()
-                } else {
-                    entries.filter { it.habitId == pinnedHabit.id }.associateBy { it.epochDay }
-                }
-            }
-
+            val cols = if (isCompact) GRID_COLS_COMPACT else GRID_COLS_WIDE
             var heatmapBitmap by remember { mutableStateOf(initial.bitmap) }
-            LaunchedEffect(pinnedHabit, entriesByDay, todayEpoch, isDark, revision) {
+            LaunchedEffect(pinnedHabit, entriesByDay, todayEpoch, isDark, cols, revision) {
                 heatmapBitmap = if (pinnedHabit != null) {
                     withContext(Dispatchers.Default) {
-                        render48CellHeatmapBitmap(
+                        renderHeatmapBitmap(
                             habit = pinnedHabit,
                             entriesByDay = entriesByDay,
                             today = today,
-                            isDark = isDark
+                            isDark = isDark,
+                            cols = cols
                         )
                     }
                 } else {
@@ -161,8 +164,9 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
                         PinnedHabitPromptContent(
                             context = context,
                             appWidgetId = appWidgetId,
-                            title = "Pinned Habit",
-                            prompt = "Tap to pick a habit"
+                            isDark = isDark,
+                            title = context.getString(R.string.widget_pinned_title),
+                            prompt = context.getString(R.string.widget_pinned_pick_prompt)
                         )
                     }
 
@@ -170,8 +174,9 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
                         PinnedHabitPromptContent(
                             context = context,
                             appWidgetId = appWidgetId,
-                            title = "Habit archived",
-                            prompt = "Habit archived — Tap to switch"
+                            isDark = isDark,
+                            title = context.getString(R.string.widget_pinned_archived_title),
+                            prompt = context.getString(R.string.widget_pinned_archived_prompt)
                         )
                     }
 
@@ -189,7 +194,7 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
 
                         PinnedHabitHappyContent(
                             context = context,
-                            widgetSize = size,
+                            isCompact = isCompact,
                             habit = pinnedHabit,
                             strengthPercent = strength,
                             rhythmDays = rhythm,
@@ -219,13 +224,13 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
         throwable: Throwable
     ) {
         val fallback = RemoteViews(context.packageName, android.R.layout.simple_list_item_1).apply {
-            setTextViewText(android.R.id.text1, "Tomo Habit · Tap to configure")
+            setTextViewText(android.R.id.text1, context.getString(R.string.widget_pinned_fallback))
         }
         AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
     }
 
     private data class InitialPinnedData(
-        val habits: List<Habit>,
+        val pinnedHabit: Habit?,
         val entries: List<HabitEntry>,
         val bitmap: Bitmap?
     )
@@ -235,35 +240,42 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
         app: TomoApplication?,
         glanceId: GlanceId
     ): InitialPinnedData {
-        if (app == null) return InitialPinnedData(emptyList(), emptyList(), null)
+        if (app == null) return InitialPinnedData(null, emptyList(), null)
         val prefs = runCatching {
             getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, glanceId)
         }.getOrNull()
         val pinnedId = prefs?.get(KEY_PINNED_HABIT_ID) ?: -1L
-        val habits = app.container.habitRepository.getActiveHabitsOnce()
-        val entries = app.container.habitRepository.getAllEntriesOnce()
-        val pinnedHabit = if (pinnedId > 0L) habits.firstOrNull { it.id == pinnedId } else null
+        if (pinnedId <= 0L) return InitialPinnedData(null, emptyList(), null)
+
+        val pinnedHabit = app.container.habitRepository.getHabitById(pinnedId)?.takeIf { !it.isArchived }
+        val entries = if (pinnedHabit != null) {
+            app.container.habitRepository.observeEntriesForHabit(pinnedId).first()
+        } else {
+            emptyList()
+        }
         val bitmap = if (pinnedHabit != null) {
-            val entriesByDay = entries.filter { it.habitId == pinnedHabit.id }.associateBy { it.epochDay }
+            val entriesByDay = entries.associateBy { it.epochDay }
             val isDark = context.isWidgetDarkTheme()
             withContext(Dispatchers.Default) {
-                render48CellHeatmapBitmap(
+                renderHeatmapBitmap(
                     habit = pinnedHabit,
                     entriesByDay = entriesByDay,
                     today = LocalDate.now(),
-                    isDark = isDark
+                    isDark = isDark,
+                    cols = GRID_COLS_WIDE
                 )
             }
         } else {
             null
         }
-        return InitialPinnedData(habits = habits, entries = entries, bitmap = bitmap)
+        return InitialPinnedData(pinnedHabit = pinnedHabit, entries = entries, bitmap = bitmap)
     }
 
     @Composable
     private fun PinnedHabitPromptContent(
         context: Context,
         appWidgetId: Int,
+        isDark: Boolean,
         title: String,
         prompt: String
     ) {
@@ -290,8 +302,8 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            provider = ImageProvider(R.drawable.ic_launcher_foreground),
-                            contentDescription = "Tomo",
+                            provider = ImageProvider(widgetLogoDrawableRes(isDark)),
+                            contentDescription = context.getString(R.string.app_name),
                             modifier = GlanceModifier.size(20.dp)
                         )
                     }
@@ -323,7 +335,8 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
                         text = prompt,
                         maxLines = 2,
                         style = TextStyle(
-                            color = TomoWidgetPalette.accent,
+                            // WCAG AA >= 4.9:1 (#B23015 on #EAECEF light; #F26444 on #2C323B dark)
+                            color = TomoWidgetPalette.accentOnRecessed,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -336,14 +349,13 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
     @Composable
     private fun PinnedHabitHappyContent(
         context: Context,
-        widgetSize: DpSize,
+        isCompact: Boolean,
         habit: Habit,
         strengthPercent: Int,
         rhythmDays: Int,
         isDoneToday: Boolean,
         heatmapBitmap: Bitmap?
     ) {
-        val isCompact = widgetSize.width < 220.dp
         val isCounter = habit.logType == HabitLogType.COUNTER
         val openAction = actionStartActivity(mainActivityIntent(context, openQuickFocus = false))
 
@@ -365,9 +377,9 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
         }
 
         val statsText = if (isCompact) {
-            "${strengthPercent}% · ${rhythmDays}d"
+            context.getString(R.string.widget_pinned_stats_compact, strengthPercent, rhythmDays)
         } else {
-            "${strengthPercent}% strength · ${rhythmDays}d rhythm"
+            context.getString(R.string.widget_pinned_stats_full, strengthPercent, rhythmDays)
         }
 
         TomoWidgetShell(
@@ -411,7 +423,6 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.width(8.dp))
 
-                // >= 48dp interactive check / +1 button
                 Box(
                     modifier = GlanceModifier
                         .size(48.dp)
@@ -438,7 +449,7 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
             if (heatmapBitmap != null) {
                 Image(
                     provider = ImageProvider(heatmapBitmap),
-                    contentDescription = "48-day habit grid",
+                    contentDescription = context.getString(R.string.widget_pinned_heatmap_desc),
                     contentScale = ContentScale.Fit,
                     modifier = GlanceModifier
                         .fillMaxSize()
@@ -458,20 +469,25 @@ class PinnedHabitGlanceWidget : GlanceAppWidget() {
 }
 
 /**
- * Renders a 48-cell (12x4) monochrome mini heatmap + Vermilion today anchor onto a compact
- * 360x120 ARGB_8888 Bitmap off the main thread.
+ * Renders a crisp monochrome mini heatmap + Vermilion today anchor off the main thread:
+ * - 8x4 (32-day, 240x120) for compact 2x2 widgets so cells stay generous & legible
+ * - 12x4 (48-day, 360x120) for wide 4x2 widgets
  */
-private fun render48CellHeatmapBitmap(
+private fun renderHeatmapBitmap(
     habit: Habit,
     entriesByDay: Map<Long, HabitEntry>,
     today: LocalDate,
-    isDark: Boolean
+    isDark: Boolean,
+    cols: Int
 ): Bitmap {
-    val bitmap = Bitmap.createBitmap(GRID_BITMAP_WIDTH, GRID_BITMAP_HEIGHT, Bitmap.Config.ARGB_8888)
+    val safeCols = cols.coerceIn(GRID_COLS_COMPACT, GRID_COLS_WIDE)
+    val widthPx = if (safeCols <= GRID_COLS_COMPACT) GRID_BITMAP_WIDTH_COMPACT else GRID_BITMAP_WIDTH_WIDE
+    val totalDays = safeCols * GRID_ROWS
+    val bitmap = Bitmap.createBitmap(widthPx, GRID_BITMAP_HEIGHT, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
-    val step0Color = if (isDark) 0xFF22262C.toInt() else 0xFFEAECEF.toInt()
-    val step1Color = if (isDark) 0xFF3B424D.toInt() else 0xFFC5CBD4.toInt()
+    val step0Color = if (isDark) 0xFF2C323B.toInt() else 0xFFEAECEF.toInt()
+    val step1Color = if (isDark) 0xFF47505E.toInt() else 0xFFC5CBD4.toInt()
     val step2Color = if (isDark) 0xFF8C95A2.toInt() else 0xFF6E7582.toInt()
     val step3Color = if (isDark) 0xFFF1F3F5.toInt() else 0xFF141619.toInt()
     val accentColor = if (isDark) 0xFFF26444.toInt() else 0xFFC93B1D.toInt()
@@ -486,21 +502,21 @@ private fun render48CellHeatmapBitmap(
     }
 
     val gap = 4f
-    val cellW = (GRID_BITMAP_WIDTH - gap * (GRID_COLS - 1)) / GRID_COLS
+    val cellW = (widthPx - gap * (safeCols - 1)) / safeCols
     val cellH = (GRID_BITMAP_HEIGHT - gap * (GRID_ROWS - 1)) / GRID_ROWS
     val radius = 5f
     val rect = RectF()
 
-    val startDate = today.minusDays((GRID_TOTAL_DAYS - 1).toLong())
+    val startDate = today.minusDays((totalDays - 1).toLong())
     val target = habit.targetValue.coerceAtLeast(1.0)
 
-    for (col in 0 until GRID_COLS) {
+    for (col in 0 until safeCols) {
         for (row in 0 until GRID_ROWS) {
             val idx = col * GRID_ROWS + row
             val date = startDate.plusDays(idx.toLong())
             val epochDay = date.toEpochDay()
             val entry = entriesByDay[epochDay]
-            val isToday = idx == GRID_TOTAL_DAYS - 1
+            val isToday = idx == totalDays - 1
             val isSatisfied = ScheduleEvaluator.isDaySatisfied(habit, entry, date)
 
             val left = col * (cellW + gap)

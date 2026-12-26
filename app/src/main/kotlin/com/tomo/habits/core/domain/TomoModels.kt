@@ -2,6 +2,8 @@ package com.tomo.habits.core.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 
 enum class HabitLogType {
     /** 1-tap complete (e.g., Morning Walk). */
@@ -37,6 +39,9 @@ enum class FocusPhase {
     LONG_BREAK
 }
 
+/**
+ * 5 distinct signature notification sounds bundled in res/raw/.
+ */
 enum class TomoNotificationSound(
     val id: String,
     val displayName: String,
@@ -46,13 +51,8 @@ enum class TomoNotificationSound(
     BRAUN_CHIME("braun_chime", "Braun Chime", "Crisp Swiss desk-clock harmonic", "tomo_sound_01_braun_chime"),
     WARM_MARIMBA("warm_marimba", "Warm Marimba", "Soft wooden double-tap", "tomo_sound_02_warm_marimba"),
     GLASS_TAP("glass_tap", "Glass Tap", "Minimal crystal ping", "tomo_sound_03_glass_tap"),
-    SOFT_KALIMBA("soft_kalimba", "Soft Kalimba", "Gentle two-note pluck", "tomo_sound_04_soft_kalimba"),
     BAMBOO_KNOCK("bamboo_knock", "Bamboo Knock", "Dry tactile woodblock", "tomo_sound_05_bamboo_knock"),
-    MORNING_BELL("morning_bell", "Morning Bell", "Light ascending chime", "tomo_sound_06_morning_bell"),
-    QUIET_RHODES("quiet_rhodes", "Quiet Rhodes", "Warm electric-piano chord", "tomo_sound_07_quiet_rhodes"),
-    PAPER_CLICK("paper_click", "Paper Click", "Subtle mechanical detent", "tomo_sound_08_paper_click"),
-    DEEP_GONG("deep_gong", "Deep Gong", "Calm resonant singing bowl", "tomo_sound_09_deep_gong"),
-    DOUBLE_PULSE("double_pulse", "Double Pulse", "Crisp two-beat utility alert", "tomo_sound_10_double_pulse");
+    DEEP_GONG("deep_gong", "Deep Gong", "Calm resonant singing bowl", "tomo_sound_09_deep_gong");
 
     companion object {
         fun fromId(id: String?): TomoNotificationSound =
@@ -88,15 +88,40 @@ data class ActiveFocusState(
         val elapsed = currentElapsedSeconds(nowElapsedMs)
         return (targetDurationSeconds - elapsed).coerceAtLeast(0)
     }
+
+    /**
+     * Reconciles focus state after a device reboot where [SystemClock.elapsedRealtime] resets to 0.
+     * Uses wall-clock [sessionStartedWallMs] to compute elapsed time cleanly.
+     */
+    fun reconcileAfterReboot(nowWallMs: Long, nowElapsedMs: Long): ActiveFocusState {
+        if (!isActive) return this
+        if (!isRunning) return copy(segmentStartElapsedMs = 0L)
+        val wallElapsedSec = if (sessionStartedWallMs > 0L && nowWallMs >= sessionStartedWallMs) {
+            ((nowWallMs - sessionStartedWallMs) / 1000L).toInt()
+        } else {
+            accumulatedSeconds
+        }
+        val reconciledAccumulated = maxOf(accumulatedSeconds, wallElapsedSec).coerceAtLeast(0)
+        return copy(
+            accumulatedSeconds = reconciledAccumulated,
+            segmentStartElapsedMs = nowElapsedMs
+        )
+    }
 }
 
 enum class NotificationMode {
-    /** Mode 1: Native Android notification shade + RemoteInput inline reply + Done/Snooze. */
+    /** Mode 1: Native Android notification shade + RemoteInput inline reply + Done/Snooze/Skip. */
     TOP_SHADE_INLINE,
-    /** Mode 2 (Default): Lightweight translucent Bottom Quick-Log Sheet over current app. */
-    BOTTOM_QUICK_LOG_SHEET,
-    /** Mode 3: Interactive Full-Screen Focus Card with free-gap bar, 7-day strip & slide-to-done. */
-    FULL_SCREEN_FOCUS_CARD
+    /** Mode 2 (Default): Opens a compact quick-log sheet when tapped, with inline Start Focus. */
+    BOTTOM_QUICK_LOG_SHEET;
+
+    companion object {
+        fun fromNameOrDefault(name: String?): NotificationMode {
+            if (name.isNullOrBlank()) return BOTTOM_QUICK_LOG_SHEET
+            if (name == "FULL_SCREEN_FOCUS_CARD") return BOTTOM_QUICK_LOG_SHEET
+            return entries.firstOrNull { it.name == name } ?: BOTTOM_QUICK_LOG_SHEET
+        }
+    }
 }
 
 enum class ThemeMode {
@@ -129,7 +154,11 @@ data class Habit(
     val createdDateEpochDay: Long = LocalDate.now().toEpochDay(),
     val sortOrder: Int = 0,
     val isArchived: Boolean = false
-)
+) {
+    /** Single merged prompt shown across UI & reminders (backward-compatible with legacy question/personalCue). */
+    val effectivePrompt: String
+        get() = question.trim().ifBlank { personalCue.trim() }
+}
 
 data class HabitEntry(
     val habitId: Long,
@@ -206,11 +235,30 @@ data class AppSettings(
     val visibleCalendarIds: Set<Long> = emptySet(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val clockFormat: ClockFormat = ClockFormat.H12,
+    val appLanguage: String = "system",
+    val globalVacationMode: Boolean = false,
+    val vacationStartEpochDay: Long? = null,
     val hasCompletedOnboarding: Boolean = false,
     val profileName: String = "",
     val profileEmail: String = "",
     val isOfflineProfile: Boolean = false
 )
+
+object DurationFormatHelper {
+    /**
+     * Formats durations cleanly so >= 60m displays as "9h 38m" or "2h" instead of "578m".
+     */
+    fun formatMinutes(totalMinutes: Int): String {
+        val safe = totalMinutes.coerceAtLeast(0)
+        val hours = safe / 60
+        val mins = safe % 60
+        return when {
+            hours == 0 -> "${mins}m"
+            mins == 0 -> "${hours}h"
+            else -> "${hours}h ${mins}m"
+        }
+    }
+}
 
 object DayOfWeekMask {
     const val MONDAY = 1 shl 0
@@ -238,17 +286,10 @@ object DayOfWeekMask {
 
     fun count(mask: Int): Int = DayOfWeek.entries.count { contains(mask, it) }
 
-    fun shortLabels(mask: Int): String {
-        val pairs = listOf(
-            MONDAY to "Mon",
-            TUESDAY to "Tue",
-            WEDNESDAY to "Wed",
-            THURSDAY to "Thu",
-            FRIDAY to "Fri",
-            SATURDAY to "Sat",
-            SUNDAY to "Sun"
-        )
-        val active = pairs.filter { (bit, _) -> (mask and bit) != 0 }.map { it.second }
+    fun shortLabels(mask: Int, locale: Locale = Locale.getDefault()): String {
+        val active = DayOfWeek.entries
+            .filter { contains(mask, it) }
+            .map { it.getDisplayName(TextStyle.SHORT, locale) }
         return if (active.size == 7) "Daily" else active.joinToString(", ")
     }
 }

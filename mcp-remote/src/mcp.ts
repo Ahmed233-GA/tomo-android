@@ -6,7 +6,11 @@ import {
   dayOfWeekMon0,
   epochDayToDate,
   isHabitDueOn,
+  normalizeTimeZone,
   parseDaysOfWeekMask,
+  resolveEffectiveTimeZone,
+  timestampHourInTimeZone,
+  timestampToEpochDay,
   todayEpochDay,
   type BackupEntry,
   type BackupFocusSession,
@@ -18,6 +22,7 @@ import {
 } from "./types";
 
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+const MAX_JSON_RPC_BATCH_SIZE = 20;
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -56,7 +61,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
       type: "object",
       additionalProperties: false,
       properties: {
-        date: { type: "string", description: "Optional calendar date in YYYY-MM-DD format; defaults to today." }
+        date: { type: "string", description: "Optional calendar date in YYYY-MM-DD format; defaults to today." },
+        timezone: { type: "string", description: "Optional IANA timezone (e.g. 'Africa/Cairo', 'America/New_York'); defaults to snapshot timezone or UTC." }
       }
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
@@ -72,7 +78,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
       properties: {
         include_archived: { type: "boolean", default: false, description: "Include archived habits when true." },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 50, description: "Max habits to return (1-100)." },
-        offset: { type: "integer", minimum: 0, default: 0, description: "Pagination offset." }
+        offset: { type: "integer", minimum: 0, default: 0, description: "Pagination offset." },
+        timezone: { type: "string", description: "Optional IANA timezone for strength calculation." }
       }
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
@@ -107,7 +114,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
         interval_days: { type: "integer", minimum: 2, maximum: 30, default: 2, description: "Interval when schedule_type is EVERY_N_DAYS." },
         reminder_time: { type: "string", description: "Optional 24-hour reminder time in HH:MM (e.g. '08:30')." },
         icon_key: { type: "string", default: "check_circle", description: "Monochrome icon key (e.g. 'book', 'water_drop', 'directions_walk', 'code')." },
-        personal_cue: { type: "string", maxLength: 120, description: "Optional 1-line personal cue." }
+        personal_cue: { type: "string", maxLength: 120, description: "Optional 1-line personal cue." },
+        timezone: { type: "string", description: "Optional IANA timezone for created date." }
       }
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
@@ -166,7 +174,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
         status: { type: "string", enum: ["DONE", "SKIPPED", "PARTIAL"], description: "Explicit status. Omit with delta for COUNTER auto-completion." },
         delta: { type: "number", description: "Increment/decrement amount for COUNTER habits (e.g. 1)." },
         value: { type: "number", minimum: 0, description: "Absolute numeric value for COUNTER or MANUAL_NOTE habits." },
-        note: { type: "string", maxLength: 400, description: "Optional note or reflection." }
+        note: { type: "string", maxLength: 400, description: "Optional note or reflection." },
+        timezone: { type: "string", description: "Optional IANA timezone for default date." }
       }
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
@@ -181,7 +190,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
       required: ["habit_id"],
       properties: {
         habit_id: { type: "integer", minimum: 1, description: "ID of the habit." },
-        date: { type: "string", description: "Optional YYYY-MM-DD date; defaults to today." }
+        date: { type: "string", description: "Optional YYYY-MM-DD date; defaults to today." },
+        timezone: { type: "string", description: "Optional IANA timezone for default date." }
       }
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
@@ -196,7 +206,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
       additionalProperties: false,
       required: ["habit_id"],
       properties: {
-        habit_id: { type: "integer", minimum: 1, description: "ID of the habit to inspect." }
+        habit_id: { type: "integer", minimum: 1, description: "ID of the habit to inspect." },
+        timezone: { type: "string", description: "Optional IANA timezone for today cutoff." }
       }
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
@@ -215,7 +226,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
         mode: { type: "string", enum: ["POMODORO", "STOPWATCH"], default: "POMODORO", description: "Focus timer mode." },
         habit_id: { type: "integer", minimum: 1, description: "Optional linked habit ID." },
         auto_log_habit: { type: "boolean", default: true, description: "When true and habit_id is set, marks the habit DONE today." },
-        note: { type: "string", maxLength: 240, description: "Optional session note." }
+        note: { type: "string", maxLength: 240, description: "Optional session note." },
+        timezone: { type: "string", description: "Optional IANA timezone for auto-logged habit date." }
       }
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
@@ -229,7 +241,8 @@ export const TOMO_TOOLS: ToolDefinition[] = [
       type: "object",
       additionalProperties: false,
       properties: {
-        days: { type: "integer", minimum: 1, maximum: 30, default: 7, description: "Number of recent days for trend summary (default 7)." }
+        days: { type: "integer", minimum: 1, maximum: 30, default: 7, description: "Number of recent days for trend summary (default 7)." },
+        timezone: { type: "string", description: "Optional IANA timezone for daily buckets & peak focus window." }
       }
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
@@ -275,7 +288,7 @@ function optionalString(val: unknown, field: string, maxLen?: number): string | 
   return val;
 }
 
-function buildTodaySummary(snapshot: TomoBackupSnapshot, targetDay: number, accountEmail: string) {
+function buildTodaySummary(snapshot: TomoBackupSnapshot, targetDay: number, accountEmail: string, timeZone: string) {
   const activeHabits = snapshot.habits
     .filter((h) => !h.isArchived)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
@@ -310,15 +323,14 @@ function buildTodaySummary(snapshot: TomoBackupSnapshot, targetDay: number, acco
   const skippedCount = items.filter((i) => i.status === "SKIPPED").length;
   const dateStr = epochDayToDate(targetDay);
 
-  const todayFocusSessions = snapshot.focusSessions.filter((s) => {
-    const d = new Date(s.startTimeMillis);
-    const utc = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-    return Math.floor(utc / 86_400_000) === targetDay;
-  });
+  const todayFocusSessions = snapshot.focusSessions.filter(
+    (s) => timestampToEpochDay(s.startTimeMillis, timeZone) === targetDay
+  );
   const todayFocusMinutes = todayFocusSessions.reduce((acc, s) => acc + s.durationMinutes, 0);
 
   return {
     date: dateStr,
+    timezone: timeZone,
     storageMode: "supabase-remote-oauth",
     account: accountEmail,
     doneCount,
@@ -355,8 +367,9 @@ async function executeTool(
     switch (name) {
       case "tomo_get_today": {
         const snapshot = await store.load(signal);
-        const day = dateToEpochDay(optionalString(args.date, "date"));
-        return okTool(buildTodaySummary(snapshot, day, store.email));
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
+        const day = dateToEpochDay(optionalString(args.date, "date"), tz);
+        return okTool(buildTodaySummary(snapshot, day, store.email, tz));
       }
 
       case "tomo_list_habits": {
@@ -364,7 +377,8 @@ async function executeTool(
         const limit = typeof args.limit === "number" ? Math.min(100, Math.max(1, Math.trunc(args.limit))) : 50;
         const offset = typeof args.offset === "number" ? Math.max(0, Math.trunc(args.offset)) : 0;
         const snapshot = await store.load(signal);
-        const today = todayEpochDay();
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
+        const today = todayEpochDay(tz);
         const filtered = snapshot.habits
           .filter((h) => includeArchived || !h.isArchived)
           .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
@@ -420,6 +434,7 @@ async function executeTool(
         const intervalDays = typeof args.interval_days === "number" ? Math.min(30, Math.max(2, Math.trunc(args.interval_days))) : 2;
 
         const snapshot = await store.load(signal);
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
         const id = nextId(snapshot.habits);
         const mask = parseDaysOfWeekMask(daysOfWeek);
         const habit: BackupHabit = {
@@ -437,7 +452,7 @@ async function executeTool(
           personalCue,
           smartGapDelayEnabled: true,
           syncToHabitsCalendar: false,
-          createdDateEpochDay: todayEpochDay(),
+          createdDateEpochDay: todayEpochDay(tz),
           sortOrder: snapshot.habits.length,
           isArchived: false
         };
@@ -520,7 +535,8 @@ async function executeTool(
         const habit = snapshot.habits.find((h) => h.id === habitId);
         if (!habit) throw new Error(`Habit id=${habitId} not found. Call tomo_list_habits first.`);
 
-        const day = dateToEpochDay(optionalString(args.date, "date"));
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
+        const day = dateToEpochDay(optionalString(args.date, "date"), tz);
         const idx = snapshot.entries.findIndex((e) => e.habitId === habit.id && e.epochDay === day);
         const existing = idx >= 0 ? snapshot.entries[idx] : undefined;
 
@@ -562,15 +578,17 @@ async function executeTool(
           logged: true,
           habitName: habit.name,
           date: epochDayToDate(day),
+          timezone: tz,
           entry,
-          strengthPercent: computeEwmaStrengthPercent(habit, map, todayEpochDay())
+          strengthPercent: computeEwmaStrengthPercent(habit, map, todayEpochDay(tz))
         });
       }
 
       case "tomo_unlog_habit": {
         const habitId = requirePositiveInt(args.habit_id, "habit_id");
         const snapshot = await store.load(signal);
-        const day = dateToEpochDay(optionalString(args.date, "date"));
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
+        const day = dateToEpochDay(optionalString(args.date, "date"), tz);
         const before = snapshot.entries.length;
         snapshot.entries = snapshot.entries.filter((e) => !(e.habitId === habitId && e.epochDay === day));
         const removed = before - snapshot.entries.length;
@@ -583,7 +601,8 @@ async function executeTool(
         const snapshot = await store.load(signal);
         const habit = snapshot.habits.find((h) => h.id === habitId);
         if (!habit) throw new Error(`Habit id=${habitId} not found.`);
-        const today = todayEpochDay();
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
+        const today = todayEpochDay(tz);
         const map = entriesMapForHabit(snapshot, habit.id);
         const strengthPercent = computeEwmaStrengthPercent(habit, map, today);
         const { currentRhythmDays, bestRhythmDays } = computeRhythmDays(habit, map, today);
@@ -631,6 +650,7 @@ async function executeTool(
           habitId: habit.id,
           name: habit.name,
           question: habit.question || undefined,
+          timezone: tz,
           strengthPercent,
           currentRhythmDays,
           bestRhythmDays,
@@ -653,6 +673,7 @@ async function executeTool(
         const note = optionalString(args.note, "note", 240)?.trim() || `Focus session (${durationMinutes}m)`;
 
         const snapshot = await store.load(signal);
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
         const linkedId = args.habit_id !== undefined ? requirePositiveInt(args.habit_id, "habit_id") : undefined;
         const linked = linkedId !== undefined ? snapshot.habits.find((h) => h.id === linkedId) : undefined;
         if (linkedId !== undefined && !linked) {
@@ -675,7 +696,7 @@ async function executeTool(
         snapshot.focusSessions.push(session);
 
         if (linked && autoLogHabit) {
-          const day = todayEpochDay();
+          const day = todayEpochDay(tz);
           const idx = snapshot.entries.findIndex((e) => e.habitId === linked.id && e.epochDay === day);
           const entry: BackupEntry = {
             habitId: linked.id,
@@ -690,13 +711,14 @@ async function executeTool(
         }
 
         await store.save(snapshot, signal);
-        return okTool({ recorded: true, session });
+        return okTool({ recorded: true, timezone: tz, session });
       }
 
       case "tomo_get_focus_stats": {
         const days = typeof args.days === "number" ? Math.min(30, Math.max(1, Math.trunc(args.days))) : 7;
         const snapshot = await store.load(signal);
-        const today = todayEpochDay();
+        const tz = resolveEffectiveTimeZone(optionalString(args.timezone, "timezone", 64), snapshot.timezone);
+        const today = todayEpochDay(tz);
         const sessions = snapshot.focusSessions;
 
         const dayMinutes = new Map<number, number>();
@@ -704,10 +726,9 @@ async function executeTool(
         const todaySessions: BackupFocusSession[] = [];
 
         for (const s of sessions) {
-          const d = new Date(s.startTimeMillis);
-          const eDay = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86_400_000);
+          const eDay = timestampToEpochDay(s.startTimeMillis, tz);
           dayMinutes.set(eDay, (dayMinutes.get(eDay) ?? 0) + s.durationMinutes);
-          const bucket = Math.floor(d.getUTCHours() / 2) * 2;
+          const bucket = Math.floor(timestampHourInTimeZone(s.startTimeMillis, tz) / 2) * 2;
           bucketMinutes.set(bucket, (bucketMinutes.get(bucket) ?? 0) + s.durationMinutes);
           if (eDay === today) todaySessions.push(s);
         }
@@ -733,13 +754,14 @@ async function executeTool(
             }
           }
           peakWindow = {
-            label: `${String(bestStart).padStart(2, "0")}:00 - ${String((bestStart + 2) % 24).padStart(2, "0")}:00 UTC`,
+            label: `${String(bestStart).padStart(2, "0")}:00 - ${String((bestStart + 2) % 24).padStart(2, "0")}:00 ${tz}`,
             minutes: bestMin,
             sharePercent: Math.round((bestMin / totalAll) * 100)
           };
         }
 
         return okTool({
+          timezone: tz,
           todayMinutes: dayMinutes.get(today) ?? 0,
           todaySessionCount: todaySessions.length,
           todayTimeline: todaySessions
@@ -795,7 +817,7 @@ async function handleSingleRpc(
           },
           serverInfo: {
             name: "tomo-mcp-server",
-            version: "1.1.1"
+            version: "1.2.0"
           }
         }
       };
@@ -851,7 +873,8 @@ async function handleSingleRpc(
         return { jsonrpc: "2.0", id, error: { code: -32002, message: `Unknown resource URI "${uri}".` } };
       }
       const snapshot = await store.load(signal);
-      const summary = buildTodaySummary(snapshot, todayEpochDay(), store.email);
+      const tz = normalizeTimeZone(snapshot.timezone);
+      const summary = buildTodaySummary(snapshot, todayEpochDay(tz), store.email, tz);
       return {
         jsonrpc: "2.0",
         id,
@@ -899,10 +922,26 @@ export async function handleMcpPost(
         { status: 400, headers: corsHeaders }
       );
     }
-    const results = await Promise.all(
-      payload.map((item) => handleSingleRpc((item ?? {}) as JsonRpcRequest, store, request.signal))
-    );
-    const responses = results.filter((r): r is JsonRpcResponse => r !== null);
+    if (payload.length > MAX_JSON_RPC_BATCH_SIZE) {
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32600,
+            message: `Invalid Request: batch size ${payload.length} exceeds maximum of ${MAX_JSON_RPC_BATCH_SIZE}.`
+          }
+        },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    // Run batch calls sequentially so mutations on the same snapshot never race or overwrite each other.
+    const responses: JsonRpcResponse[] = [];
+    for (const item of payload) {
+      const res = await handleSingleRpc((item ?? {}) as JsonRpcRequest, store, request.signal);
+      if (res !== null) responses.push(res);
+    }
     if (responses.length === 0) {
       return new Response(null, { status: 202, headers: corsHeaders });
     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,16 +36,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.tomo.habits.R
 import com.tomo.habits.core.domain.ClockFormat
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
+import com.tomo.habits.core.ui.theme.TomoSansFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Locale
 
 fun formatTime12h(hour24: Int, minute: Int): String {
     val h = hour24.coerceIn(0, 23)
@@ -56,11 +64,11 @@ fun formatTime12h(hour24: Int, minute: Int): String {
         h > 12 -> h - 12
         else -> h
     }
-    return "%02d:%02d %s".format(h12, m, if (isPm) "PM" else "AM")
+    return String.format(Locale.US, "%02d:%02d %s", h12, m, if (isPm) "PM" else "AM")
 }
 
 fun formatTime24h(hour24: Int, minute: Int): String {
-    return "%02d:%02d".format(hour24.coerceIn(0, 23), minute.coerceIn(0, 59))
+    return String.format(Locale.US, "%02d:%02d", hour24.coerceIn(0, 23), minute.coerceIn(0, 59))
 }
 
 fun formatTime(hour24: Int, minute: Int, clockFormat: ClockFormat): String {
@@ -81,17 +89,19 @@ private enum class TimeInputField { HOUR, MINUTE }
  * Google Clock-inspired digital time picker in Tomo 3B monochrome styling:
  * - 12-hour AM/PM default with instant 24h toggle pill
  * - 1dp hairline borders, zero drop shadows, JetBrains Mono tabular digits
+ * - Numeric keypad and HH:MM stay LTR for natural digit entry even in RTL Arabic UI
  */
 @Composable
 fun DigitalTimePickerDialog(
     initialHour24: Int,
     initialMinute: Int,
-    title: String = "Set reminder time",
+    title: String? = null,
     initialClockFormat: ClockFormat = ClockFormat.H12,
     onDismiss: () -> Unit,
     onConfirm: (hour24: Int, minute: Int) -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val resolvedTitle = title ?: stringResource(R.string.common_time_picker_title)
     var is24Hour by remember { mutableStateOf(initialClockFormat == ClockFormat.H24) }
     var isPm by remember { mutableStateOf(initialHour24 >= 12) }
     var hourDisplay by remember {
@@ -249,8 +259,9 @@ fun DigitalTimePickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = title,
+                        text = resolvedTitle,
                         color = c.inkPrimary,
+                        fontFamily = TomoSansFamily,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -260,140 +271,148 @@ fun DigitalTimePickerDialog(
                         color = if (is24Hour) c.accent.copy(alpha = 0.12f) else c.recessed,
                         border = BorderStroke(1.dp, if (is24Hour) c.accent else c.hairline),
                         shadowElevation = 0.dp,
-                        tonalElevation = 0.dp
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                     ) {
-                        Text(
-                            text = if (is24Hour) "24H" else "12H",
-                            fontFamily = TomoMonoFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (is24Hour) c.accent else c.inkMuted,
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                        ) {
+                            Text(
+                                text = stringResource(if (is24Hour) R.string.common_24h else R.string.common_12h),
+                                fontFamily = TomoMonoFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (is24Hour) c.accent else c.inkMuted
+                            )
+                        }
                     }
                 }
 
                 Spacer(Modifier.height(16.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    DigitalTimeTile(
-                        text = "%02d".format(hourDisplay),
-                        isActive = activeField == TimeInputField.HOUR,
-                        onClick = {
-                            activeField = TimeInputField.HOUR
-                            entryBuffer = ""
-                        }
-                    )
+                // Keep numeric clock readout & keypad strictly LTR for natural time entry
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        DigitalTimeTile(
+                            text = String.format(Locale.US, "%02d", hourDisplay),
+                            isActive = activeField == TimeInputField.HOUR,
+                            onClick = {
+                                activeField = TimeInputField.HOUR
+                                entryBuffer = ""
+                            }
+                        )
 
-                    Text(
-                        text = ":",
-                        fontFamily = TomoMonoFamily,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = c.inkPrimary,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
+                        Text(
+                            text = ":",
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = c.inkPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
 
-                    DigitalTimeTile(
-                        text = "%02d".format(minute),
-                        isActive = activeField == TimeInputField.MINUTE,
-                        onClick = {
-                            activeField = TimeInputField.MINUTE
-                            entryBuffer = ""
-                        }
-                    )
+                        DigitalTimeTile(
+                            text = String.format(Locale.US, "%02d", minute),
+                            isActive = activeField == TimeInputField.MINUTE,
+                            onClick = {
+                                activeField = TimeInputField.MINUTE
+                                entryBuffer = ""
+                            }
+                        )
 
-                    if (!is24Hour) {
-                        Spacer(Modifier.width(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .height(74.dp)
-                                .width(54.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, c.hairline, RoundedCornerShape(10.dp)),
-                            verticalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            AmPmCell(
-                                label = "AM",
-                                selected = !isPm,
+                        if (!is24Hour) {
+                            Spacer(Modifier.width(10.dp))
+                            Column(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                onClick = { isPm = false }
-                            )
-                            HorizontalDivider(thickness = 1.dp, color = c.hairline)
-                            AmPmCell(
-                                label = "PM",
-                                selected = isPm,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                onClick = { isPm = true }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                val rows = remember {
-                    listOf(
-                        listOf(1, 2, 3),
-                        listOf(4, 5, 6),
-                        listOf(7, 8, 9)
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rows.forEach { row ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            row.forEach { d ->
-                                KeypadCircleButton(
-                                    label = d.toString(),
-                                    onClick = { onDigitPressed(d) }
+                                    .height(74.dp)
+                                    .width(54.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, c.hairline, RoundedCornerShape(10.dp)),
+                                verticalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                AmPmCell(
+                                    label = stringResource(R.string.common_am),
+                                    selected = !isPm,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    onClick = { isPm = false }
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = c.hairline)
+                                AmPmCell(
+                                    label = stringResource(R.string.common_pm),
+                                    selected = isPm,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    onClick = { isPm = true }
                                 )
                             }
                         }
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        KeypadCircleButton(
-                            label = "00",
-                            onClick = {
-                                if (activeField == TimeInputField.MINUTE) {
-                                    minute = 0
-                                    entryBuffer = ""
-                                } else {
-                                    onDigitPressed(0)
+
+                    Spacer(Modifier.height(18.dp))
+
+                    val rows = remember {
+                        listOf(
+                            listOf(1, 2, 3),
+                            listOf(4, 5, 6),
+                            listOf(7, 8, 9)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rows.forEach { row ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                row.forEach { d ->
+                                    KeypadCircleButton(
+                                        label = d.toString(),
+                                        onClick = { onDigitPressed(d) }
+                                    )
                                 }
                             }
-                        )
-                        KeypadCircleButton(
-                            label = "0",
-                            onClick = { onDigitPressed(0) }
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(58.dp)
-                                .clip(CircleShape)
-                                .background(c.recessed)
-                                .border(1.dp, c.hairline, CircleShape)
-                                .clickable { onBackspace() },
-                            contentAlignment = Alignment.Center
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Backspace,
-                                contentDescription = "Backspace",
-                                tint = c.inkPrimary,
-                                modifier = Modifier.size(20.dp)
+                            KeypadCircleButton(
+                                label = "00",
+                                onClick = {
+                                    if (activeField == TimeInputField.MINUTE) {
+                                        minute = 0
+                                        entryBuffer = ""
+                                    } else {
+                                        onDigitPressed(0)
+                                    }
+                                }
                             )
+                            KeypadCircleButton(
+                                label = "0",
+                                onClick = { onDigitPressed(0) }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(58.dp)
+                                    .clip(CircleShape)
+                                    .background(c.recessed)
+                                    .border(1.dp, c.hairline, CircleShape)
+                                    .clickable { onBackspace() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = TomoUiIcons.Backspace),
+                                    contentDescription = stringResource(R.string.common_time_picker_backspace),
+                                    tint = c.inkPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -405,10 +424,14 @@ fun DigitalTimePickerDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
                         Text(
-                            text = "Cancel",
+                            text = stringResource(R.string.common_cancel),
                             color = c.inkMuted,
+                            fontFamily = TomoSansFamily,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -421,10 +444,12 @@ fun DigitalTimePickerDialog(
                             containerColor = c.accent,
                             contentColor = c.onAccent
                         ),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text(
-                            text = "Set Time",
+                            text = stringResource(R.string.common_time_picker_set),
+                            fontFamily = TomoSansFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
@@ -455,9 +480,12 @@ private fun DigitalTimeTile(
     ) {
         Text(
             text = text,
-            fontFamily = TomoMonoFamily,
-            fontSize = 36.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(
+                fontFamily = TomoMonoFamily,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+            ),
             color = if (isActive) c.accent else c.inkPrimary
         )
     }
@@ -504,9 +532,12 @@ private fun KeypadCircleButton(
     ) {
         Text(
             text = label,
-            fontFamily = TomoMonoFamily,
-            fontSize = if (label.length > 1) 16.sp else 22.sp,
-            fontWeight = FontWeight.Medium,
+            style = TextStyle(
+                fontFamily = TomoMonoFamily,
+                fontSize = if (label.length > 1) 16.sp else 22.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
             color = c.inkPrimary
         )
     }

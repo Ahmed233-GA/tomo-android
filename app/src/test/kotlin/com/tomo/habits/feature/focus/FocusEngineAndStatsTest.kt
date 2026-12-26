@@ -56,6 +56,38 @@ class FocusEngineAndStatsTest {
     }
 
     @Test
+    fun activeFocusStateReconcilesElapsedWallClockAfterReboot() {
+        val startedWall = 1_700_000_000_000L
+        val stateBeforeReboot = ActiveFocusState(
+            isActive = true,
+            isRunning = true,
+            phase = FocusPhase.WORK,
+            mode = FocusMode.POMODORO,
+            targetDurationSeconds = 25 * 60,
+            segmentStartElapsedMs = 9_500_000L,
+            accumulatedSeconds = 60,
+            sessionStartedWallMs = startedWall
+        )
+        // After reboot, elapsedRealtime resets to 45_000ms while 10 minutes wall time passed
+        val reconciled = stateBeforeReboot.reconcileAfterReboot(
+            nowWallMs = startedWall + 600_000L,
+            nowElapsedMs = 45_000L
+        )
+        assertEquals(600, reconciled.accumulatedSeconds)
+        assertEquals(45_000L, reconciled.segmentStartElapsedMs)
+        assertEquals(900, reconciled.currentRemainingSeconds(45_000L))
+    }
+
+    @Test
+    fun formatDurationSummaryFormatsHoursAndMinutesCleanly() {
+        assertEquals("0m", FocusStatsCalculator.formatDurationSummary(0))
+        assertEquals("25m", FocusStatsCalculator.formatDurationSummary(25))
+        assertEquals("1h", FocusStatsCalculator.formatDurationSummary(60))
+        assertEquals("6h 17m", FocusStatsCalculator.formatDurationSummary(377))
+        assertEquals("9h 38m", FocusStatsCalculator.formatDurationSummary(578))
+    }
+
+    @Test
     fun todayFocusSummaryFiltersSumsAndSortsChronologically() {
         val today = LocalDate.of(2026, 12, 18)
         val yesterday = today.minusDays(1)
@@ -113,21 +145,18 @@ class FocusEngineAndStatsTest {
         assertTrue(emptyTrend.last().isToday)
 
         val sessions = listOf(
-            // Older than 7 days -> ignored
             FocusSession(
                 id = 1L,
                 startTimeMillis = millisAt(today.minusDays(7), 10, 0),
                 endTimeMillis = millisAt(today.minusDays(7), 10, 30),
                 durationMinutes = 30
             ),
-            // 6 days ago (first bar)
             FocusSession(
                 id = 2L,
                 startTimeMillis = millisAt(today.minusDays(6), 8, 0),
                 endTimeMillis = millisAt(today.minusDays(6), 8, 25),
                 durationMinutes = 25
             ),
-            // Today (two sessions summed)
             FocusSession(
                 id = 3L,
                 startTimeMillis = millisAt(today, 9, 0),

@@ -1,11 +1,7 @@
 package com.tomo.habits.widget
 
-import android.Manifest
 import android.appwidget.AppWidgetManager
-import android.content.ContentUris
 import android.content.Context
-import android.content.pm.PackageManager
-import android.provider.CalendarContract
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -17,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.glance.GlanceId
@@ -65,7 +60,7 @@ import androidx.glance.unit.ColorProvider as GlanceColorProvider
 import com.tomo.habits.MainActivity
 import com.tomo.habits.R
 import com.tomo.habits.TomoApplication
-import com.tomo.habits.core.domain.CalendarEventBlock
+import com.tomo.habits.core.data.toDomain
 import com.tomo.habits.core.domain.ClockFormat
 import com.tomo.habits.core.domain.EntryStatus
 import com.tomo.habits.core.domain.FreeGapScanner
@@ -73,7 +68,9 @@ import com.tomo.habits.core.domain.Habit
 import com.tomo.habits.core.domain.HabitEntry
 import com.tomo.habits.core.domain.HabitLogType
 import com.tomo.habits.core.domain.ScheduleEvaluator
+import com.tomo.habits.feature.calendar.CalendarEventQuery
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -113,18 +110,25 @@ class TomoGlanceWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val revision = prefs[KEY_REVISION] ?: 0
             val size = LocalSize.current
+            val isDark = context.isWidgetDarkTheme()
             val today = LocalDate.now()
             val todayEpoch = today.toEpochDay()
 
             val habits = if (app != null) {
-                app.container.habitRepository.observeActiveHabits()
-                    .collectAsState(initial = initial.habits).value
+                remember {
+                    app.container.habitRepository.observeActiveHabits()
+                }.collectAsState(initial = initial.habits).value
             } else {
                 initial.habits
             }
-            val entries = if (app != null) {
-                app.container.habitRepository.observeAllEntries()
-                    .collectAsState(initial = initial.entries).value
+
+            // Scoped single-day Room query (drops full-table observeAllEntries!)
+            val todayEntries = if (app != null) {
+                remember(todayEpoch) {
+                    app.container.database.habitEntryDao()
+                        .observeEntriesInRange(todayEpoch, todayEpoch)
+                        .map { list -> list.map { it.toDomain() } }
+                }.collectAsState(initial = initial.entries).value
             } else {
                 initial.entries
             }
@@ -137,15 +141,14 @@ class TomoGlanceWidget : GlanceAppWidget() {
                         computeNextGapLabel(
                             context = context,
                             visibleCalendarIds = settings.visibleCalendarIds,
-                            habitsCalendarId = settings.habitsCalendarId,
                             clockFormat = settings.clockFormat
                         )
                     }
                 }
             }
 
-            val entriesByHabit = remember(entries, todayEpoch) {
-                entries.filter { it.epochDay == todayEpoch }.associateBy { it.habitId }
+            val entriesByHabit = remember(todayEntries) {
+                todayEntries.associateBy { it.habitId }
             }
             val allDueRows = remember(habits, entriesByHabit, todayEpoch) {
                 habits
@@ -157,7 +160,7 @@ class TomoGlanceWidget : GlanceAppWidget() {
                             habit = habit,
                             entry = entry,
                             isDone = isDone,
-                            progressLabel = formatHabitStatus(habit, entry, isDone)
+                            progressLabel = formatHabitStatus(context, habit, entry, isDone)
                         )
                     }
                     .sortedWith(compareBy<WidgetHabitRow> { it.isDone }.thenBy { it.habit.sortOrder })
@@ -166,7 +169,9 @@ class TomoGlanceWidget : GlanceAppWidget() {
 
             GlanceTheme {
                 TomoWidgetContent(
+                    context = context,
                     widgetSize = size,
+                    isDark = isDark,
                     doneCount = doneCount,
                     totalCount = allDueRows.size,
                     nextGapLabel = nextGapLabel,
@@ -183,7 +188,7 @@ class TomoGlanceWidget : GlanceAppWidget() {
         throwable: Throwable
     ) {
         val fallback = RemoteViews(context.packageName, android.R.layout.simple_list_item_1).apply {
-            setTextViewText(android.R.id.text1, "Tomo · Tap to open Today")
+            setTextViewText(android.R.id.text1, context.getString(R.string.widget_fallback_today))
         }
         AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
     }
@@ -195,7 +200,13 @@ class TomoGlanceWidget : GlanceAppWidget() {
     )
 
     private suspend fun loadInitialData(context: Context, app: TomoApplication?): InitialWidgetData {
-        if (app == null) return InitialWidgetData(emptyList(), emptyList(), "All clear today")
+        if (app == null) {
+            return InitialWidgetData(
+                habits = emptyList(),
+                entries = emptyList(),
+                nextGapLabel = context.getString(R.string.widget_all_clear)
+            )
+        }
         val todayEpoch = LocalDate.now().toEpochDay()
         val habits = app.container.habitRepository.getActiveHabitsOnce()
         val entries = app.container.habitRepository.getEntriesForDay(todayEpoch)
@@ -203,7 +214,6 @@ class TomoGlanceWidget : GlanceAppWidget() {
         val nextGapLabel = computeNextGapLabel(
             context = context,
             visibleCalendarIds = settings.visibleCalendarIds,
-            habitsCalendarId = settings.habitsCalendarId,
             clockFormat = settings.clockFormat
         )
         return InitialWidgetData(
@@ -213,10 +223,17 @@ class TomoGlanceWidget : GlanceAppWidget() {
         )
     }
 
-    private fun formatHabitStatus(habit: Habit, entry: HabitEntry?, isDone: Boolean): String {
-        if (entry?.status == EntryStatus.SKIPPED) return "Rest day"
+    private fun formatHabitStatus(
+        context: Context,
+        habit: Habit,
+        entry: HabitEntry?,
+        isDone: Boolean
+    ): String {
+        if (entry?.status == EntryStatus.SKIPPED) return context.getString(R.string.widget_rest_day)
         return when (habit.logType) {
-            HabitLogType.CHECK -> if (isDone) "Done" else "Tap to check"
+            HabitLogType.CHECK -> context.getString(
+                if (isDone) R.string.widget_done else R.string.widget_tap_to_check
+            )
             HabitLogType.COUNTER -> {
                 val cur = (entry?.value ?: 0.0).toInt()
                 val target = habit.targetValue.toInt().coerceAtLeast(1)
@@ -225,8 +242,8 @@ class TomoGlanceWidget : GlanceAppWidget() {
             }
             HabitLogType.MANUAL_NOTE -> when {
                 isDone && entry?.note?.isNotBlank() == true -> entry.note
-                isDone -> "Logged"
-                else -> "Tap to log"
+                isDone -> context.getString(R.string.widget_logged)
+                else -> context.getString(R.string.widget_tap_to_log)
             }
         }
     }
@@ -234,100 +251,42 @@ class TomoGlanceWidget : GlanceAppWidget() {
     private fun computeNextGapLabel(
         context: Context,
         visibleCalendarIds: Set<Long>,
-        habitsCalendarId: Long?,
         clockFormat: ClockFormat
     ): String {
-        val hasRead = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CALENDAR
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasRead) return "All clear today"
+        if (!CalendarEventQuery.hasReadPermission(context)) {
+            return context.getString(R.string.widget_all_clear)
+        }
 
         val zone = ZoneId.systemDefault()
         val nowMillis = System.currentTimeMillis()
         val today = LocalDate.now(zone)
         val dayEndMillis = today.atTime(LocalTime.of(22, 30)).atZone(zone).toInstant().toEpochMilli()
-        if (dayEndMillis <= nowMillis) return "All clear today"
+        if (dayEndMillis <= nowMillis) {
+            return context.getString(R.string.widget_all_clear)
+        }
 
-        val events = queryTodayTimedEvents(
+        val events = CalendarEventQuery.queryEventsInRange(
             context = context,
             startMillis = nowMillis,
             endMillis = dayEndMillis,
             visibleCalendarIds = visibleCalendarIds,
-            habitsCalendarId = habitsCalendarId
+            fallbackNoTitle = context.getString(R.string.cal_busy),
+            fallbackCalendarName = context.getString(R.string.nav_calendar)
         )
-        if (events.isEmpty()) return "All clear today"
+        if (events.isEmpty()) {
+            return context.getString(R.string.widget_all_clear)
+        }
 
         val gap = FreeGapScanner.findCurrentOrNextFreeGap(
             events = events,
             nowMillis = nowMillis,
             dayEndMillis = dayEndMillis
-        ) ?: return "Busy until evening"
+        ) ?: return context.getString(R.string.widget_busy_evening)
 
-        val startStr = formatShortTime(gap.startMillis, clockFormat, zone)
-        val endStr = formatShortTime(gap.endMillis, clockFormat, zone)
-        val duration = gap.durationMinutes
-        return "Next free gap · $startStr–$endStr (${duration}m)"
-    }
-
-    private fun queryTodayTimedEvents(
-        context: Context,
-        startMillis: Long,
-        endMillis: Long,
-        visibleCalendarIds: Set<Long>,
-        habitsCalendarId: Long?
-    ): List<CalendarEventBlock> {
-        return runCatching {
-            val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
-            ContentUris.appendId(uriBuilder, startMillis)
-            ContentUris.appendId(uriBuilder, endMillis)
-            val projection = arrayOf(
-                CalendarContract.Instances.EVENT_ID,
-                CalendarContract.Instances.CALENDAR_ID,
-                CalendarContract.Instances.TITLE,
-                CalendarContract.Instances.BEGIN,
-                CalendarContract.Instances.END,
-                CalendarContract.Instances.ALL_DAY,
-                CalendarContract.Instances.CALENDAR_DISPLAY_NAME
-            )
-            val results = mutableListOf<CalendarEventBlock>()
-            context.contentResolver.query(
-                uriBuilder.build(),
-                projection,
-                null,
-                null,
-                "${CalendarContract.Instances.BEGIN} ASC"
-            )?.use { cursor ->
-                val idxEventId = cursor.getColumnIndex(CalendarContract.Instances.EVENT_ID)
-                val idxCalId = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_ID)
-                val idxTitle = cursor.getColumnIndex(CalendarContract.Instances.TITLE)
-                val idxBegin = cursor.getColumnIndex(CalendarContract.Instances.BEGIN)
-                val idxEnd = cursor.getColumnIndex(CalendarContract.Instances.END)
-                val idxAllDay = cursor.getColumnIndex(CalendarContract.Instances.ALL_DAY)
-                val idxCalName = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
-
-                while (cursor.moveToNext()) {
-                    val calId = if (idxCalId >= 0) cursor.getLong(idxCalId) else 0L
-                    if (visibleCalendarIds.isNotEmpty() && calId !in visibleCalendarIds) continue
-                    val allDay = idxAllDay >= 0 && cursor.getInt(idxAllDay) != 0
-                    val isMirror = habitsCalendarId != null && calId == habitsCalendarId
-                    results.add(
-                        CalendarEventBlock(
-                            eventId = if (idxEventId >= 0) cursor.getLong(idxEventId) else 0L,
-                            calendarId = calId,
-                            title = (if (idxTitle >= 0) cursor.getString(idxTitle) else null).orEmpty()
-                                .ifBlank { "Busy" },
-                            startMillis = if (idxBegin >= 0) cursor.getLong(idxBegin) else 0L,
-                            endMillis = if (idxEnd >= 0) cursor.getLong(idxEnd) else 0L,
-                            allDay = allDay,
-                            calendarName = (if (idxCalName >= 0) cursor.getString(idxCalName) else null).orEmpty(),
-                            isTomoMirror = isMirror
-                        )
-                    )
-                }
-            }
-            results
-        }.getOrDefault(emptyList())
+        val startStr = "\u2066${formatShortTime(gap.startMillis, clockFormat, zone)}\u2069"
+        val endStr = "\u2066${formatShortTime(gap.endMillis, clockFormat, zone)}\u2069"
+        val durationStr = formatWidgetDuration(context, gap.durationMinutes)
+        return context.getString(R.string.widget_next_free_gap, startStr, endStr, durationStr)
     }
 
     private fun formatShortTime(millis: Long, clockFormat: ClockFormat, zone: ZoneId): String {
@@ -338,7 +297,9 @@ class TomoGlanceWidget : GlanceAppWidget() {
 
     @Composable
     private fun TomoWidgetContent(
+        context: Context,
         widgetSize: DpSize,
+        isDark: Boolean,
         doneCount: Int,
         totalCount: Int,
         nextGapLabel: String,
@@ -350,12 +311,13 @@ class TomoGlanceWidget : GlanceAppWidget() {
         TomoWidgetShell(horizontalPadding = 15.dp, verticalPadding = 15.dp) {
             if (isCompact) {
                 CompactWidgetBody(
+                    context = context,
+                    isDark = isDark,
                     doneCount = doneCount,
                     totalCount = totalCount,
                     nextRow = rows.firstOrNull()
                 )
             } else {
-                // Header row: Icon #4 + Tomo · Today + tabular X / Y done
                 Row(
                     modifier = GlanceModifier
                         .fillMaxWidth()
@@ -370,14 +332,14 @@ class TomoGlanceWidget : GlanceAppWidget() {
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            provider = ImageProvider(R.drawable.ic_launcher_foreground),
-                            contentDescription = "Tomo",
+                            provider = ImageProvider(widgetLogoDrawableRes(isDark)),
+                            contentDescription = context.getString(R.string.app_name),
                             modifier = GlanceModifier.size(22.dp)
                         )
                     }
                     Spacer(modifier = GlanceModifier.width(8.dp))
                     Text(
-                        text = "Tomo · Today",
+                        text = context.getString(R.string.widget_today_title),
                         modifier = GlanceModifier.defaultWeight(),
                         maxLines = 1,
                         style = TextStyle(
@@ -394,11 +356,11 @@ class TomoGlanceWidget : GlanceAppWidget() {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "$doneCount / $totalCount done",
+                            text = context.getString(R.string.widget_today_done_count, doneCount, totalCount),
                             maxLines = 1,
                             style = TextStyle(
                                 color = if (totalCount > 0 && doneCount == totalCount) {
-                                    TomoWidgetPalette.accent
+                                    TomoWidgetPalette.accentOnRecessed
                                 } else {
                                     TomoWidgetPalette.inkPrimary
                                 },
@@ -451,7 +413,6 @@ class TomoGlanceWidget : GlanceAppWidget() {
                     Spacer(modifier = GlanceModifier.height(4.dp))
                 }
 
-                // Thin 1dp structural hairline
                 Box(
                     modifier = GlanceModifier
                         .fillMaxWidth()
@@ -469,7 +430,7 @@ class TomoGlanceWidget : GlanceAppWidget() {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No habits due today · Tap to open Tomo",
+                            text = context.getString(R.string.widget_no_habits_due),
                             maxLines = 1,
                             style = TextStyle(
                                 color = TomoWidgetPalette.inkMuted,
@@ -490,6 +451,8 @@ class TomoGlanceWidget : GlanceAppWidget() {
 
     @Composable
     private fun CompactWidgetBody(
+        context: Context,
+        isDark: Boolean,
         doneCount: Int,
         totalCount: Int,
         nextRow: WidgetHabitRow?
@@ -508,14 +471,14 @@ class TomoGlanceWidget : GlanceAppWidget() {
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    provider = ImageProvider(R.drawable.ic_launcher_foreground),
-                    contentDescription = "Tomo",
+                    provider = ImageProvider(widgetLogoDrawableRes(isDark)),
+                    contentDescription = context.getString(R.string.app_name),
                     modifier = GlanceModifier.size(18.dp)
                 )
             }
             Spacer(modifier = GlanceModifier.width(6.dp))
             Text(
-                text = "Today",
+                text = context.getString(R.string.widget_today_short),
                 modifier = GlanceModifier.defaultWeight(),
                 maxLines = 1,
                 style = TextStyle(
@@ -557,7 +520,7 @@ class TomoGlanceWidget : GlanceAppWidget() {
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(
-                    text = "All clear · Open Tomo",
+                    text = context.getString(R.string.widget_all_clear_open),
                     maxLines = 1,
                     style = TextStyle(
                         color = TomoWidgetPalette.inkMuted,
@@ -616,7 +579,6 @@ class TomoGlanceWidget : GlanceAppWidget() {
                     .padding(end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // >= 48dp interactive tap target wrapping the crisp 34x32 visual badge
                 Box(
                     modifier = GlanceModifier
                         .size(48.dp)

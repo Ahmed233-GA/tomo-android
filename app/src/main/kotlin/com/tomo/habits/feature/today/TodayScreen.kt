@@ -11,6 +11,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,12 +33,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,8 +60,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,15 +71,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.tomo.habits.R
 import com.tomo.habits.core.domain.CalendarEventBlock
 import com.tomo.habits.core.domain.ClockFormat
 import com.tomo.habits.core.domain.DayOfWeekMask
@@ -96,41 +111,43 @@ import com.tomo.habits.core.ui.components.HabitIconView
 import com.tomo.habits.core.ui.components.TomoCard
 import com.tomo.habits.core.ui.components.TomoPrimaryPillButton
 import com.tomo.habits.core.ui.components.TomoSectionHeader
+import com.tomo.habits.core.ui.components.TomoUiIcons
 import com.tomo.habits.core.ui.components.formatMillisTime
 import com.tomo.habits.core.ui.components.formatTime
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
+import com.tomo.habits.feature.focus.FocusTimerService
+import com.tomo.habits.feature.reminders.TomoNotificationSounds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import kotlin.math.roundToInt
 
-private sealed interface TodayTimelineItem {
-    val sortMinute: Int
-    val stableKey: String
-
-    data class CalendarItem(
-        val event: CalendarEventBlock,
-        override val sortMinute: Int
-    ) : TodayTimelineItem {
-        override val stableKey: String = "cal_${event.eventId}_${event.startMillis}"
-    }
-
-    data class HabitItem(
-        val habit: Habit,
-        val entry: HabitEntry?,
-        val reminder: HabitReminder?,
-        override val sortMinute: Int
-    ) : TodayTimelineItem {
-        override val stableKey: String = "habit_${habit.id}"
-    }
+private enum class DayTimeBucket {
+    MORNING,
+    AFTERNOON,
+    EVENING,
+    ANYTIME
 }
 
+private data class TodayHabitRow(
+    val habit: Habit,
+    val entry: HabitEntry?,
+    val reminder: HabitReminder?,
+    val isSatisfied: Boolean,
+    val isSkipped: Boolean,
+    val bucket: DayTimeBucket,
+    val sortMinute: Int
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(
     habits: List<Habit>,
@@ -148,16 +165,41 @@ fun TodayScreen(
     onOpenCreateHabit: () -> Unit,
     remindersByHabit: Map<Long, List<HabitReminder>> = emptyMap(),
     onOpenFocus: () -> Unit = {},
-    todayFocusMinutes: Int = 0
+    todayFocusMinutes: Int = 0,
+    hapticsEnabled: Boolean = true,
+    isVacationMode: Boolean = false,
+    onToggleVacationMode: (Boolean) -> Unit = {},
+    isHabitsLoaded: Boolean = true,
+    onCreateStarterHabit: ((Habit, List<HabitReminder>) -> Unit)? = null,
+    currentDate: LocalDate = LocalDate.now()
 ) {
     val c = TomoThemeTokens.colors
-    val today = remember { LocalDate.now() }
-    var selectedEpochDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
+    val context = LocalContext.current
+    val locale = Locale.getDefault()
+
+    // Live midnight-aware date tracking so TodayScreen refreshes cleanly across day rollover
+    var liveTodayEpoch by remember(currentDate) { mutableLongStateOf(currentDate.toEpochDay()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            val nowEpoch = LocalDate.now().toEpochDay()
+            if (nowEpoch != liveTodayEpoch) {
+                liveTodayEpoch = nowEpoch
+            }
+        }
+    }
+    val today = remember(liveTodayEpoch) { LocalDate.ofEpochDay(liveTodayEpoch) }
+    var selectedEpochDay by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
     val selectedDate = remember(selectedEpochDay) { LocalDate.ofEpochDay(selectedEpochDay) }
+    val isFutureDay = selectedDate.isAfter(today)
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var manualLogTarget by remember { mutableStateOf<Habit?>(null) }
+    var completedExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val futureBlockedMsg = stringResource(R.string.today_future_day_blocked)
+    val undoLabel = stringResource(R.string.common_undo)
 
     val activeHabits = remember(habits) {
         habits.filter { !it.isArchived }.sortedBy { it.sortOrder }
@@ -170,12 +212,43 @@ fun TodayScreen(
         }
     }
 
-    val completedCount = remember(dueOrLoggedHabits, entriesByHabit, selectedDate) {
-        dueOrLoggedHabits.count { habit ->
+    val habitRows = remember(dueOrLoggedHabits, entriesByHabit, remindersByHabit, selectedDate) {
+        dueOrLoggedHabits.map { habit ->
             val entry = entriesByHabit[habit.id]?.get(selectedDate.toEpochDay())
-            ScheduleEvaluator.isDaySatisfied(habit, entry, selectedDate)
+            val rem = remindersByHabit[habit.id]?.firstOrNull {
+                it.isEnabled && DayOfWeekMask.contains(it.daysOfWeekMask, selectedDate.dayOfWeek)
+            }
+            val isSatisfied = ScheduleEvaluator.isDaySatisfied(habit, entry, selectedDate)
+            val isSkipped = entry?.status == EntryStatus.SKIPPED
+            val sortMin = rem?.let { it.hour * 60 + it.minute } ?: Int.MAX_VALUE
+            val bucket = when {
+                rem == null -> DayTimeBucket.ANYTIME
+                rem.hour < 12 -> DayTimeBucket.MORNING
+                rem.hour < 18 -> DayTimeBucket.AFTERNOON
+                else -> DayTimeBucket.EVENING
+            }
+            TodayHabitRow(
+                habit = habit,
+                entry = entry,
+                reminder = rem,
+                isSatisfied = isSatisfied,
+                isSkipped = isSkipped,
+                bucket = bucket,
+                sortMinute = sortMin
+            )
+        }.sortedWith(compareBy<TodayHabitRow> { it.sortMinute }.thenBy { it.habit.sortOrder })
+    }
+
+    val pendingRows = remember(habitRows) { habitRows.filter { !it.isSatisfied } }
+    val completedRows = remember(habitRows) { habitRows.filter { it.isSatisfied } }
+    val groupedPending = remember(pendingRows) {
+        DayTimeBucket.entries.mapNotNull { bucket ->
+            val rows = pendingRows.filter { it.bucket == bucket }
+            if (rows.isEmpty()) null else bucket to rows
         }
     }
+
+    val completedCount = completedRows.size
 
     val zoneId = remember { ZoneId.systemDefault() }
     val dayEvents = remember(calendarEvents, selectedDate, zoneId) {
@@ -186,38 +259,36 @@ fun TodayScreen(
             .sortedBy { it.startMillis }
     }
 
-    val timelineItems = remember(dueOrLoggedHabits, entriesByHabit, dayEvents, remindersByHabit, selectedDate, zoneId) {
-        val list = mutableListOf<TodayTimelineItem>()
-        dayEvents.forEach { ev ->
-            val sortMin = if (ev.allDay) {
-                -1
-            } else {
-                val startZdt = ZonedDateTime.ofInstant(Instant.ofEpochMilli(ev.startMillis), zoneId)
-                if (startZdt.toLocalDate().isBefore(selectedDate)) 0 else startZdt.hour * 60 + startZdt.minute
-            }
-            list.add(TodayTimelineItem.CalendarItem(ev, sortMin))
-        }
-        dueOrLoggedHabits.forEach { habit ->
-            val entry = entriesByHabit[habit.id]?.get(selectedDate.toEpochDay())
-            val rem = remindersByHabit[habit.id]?.firstOrNull {
-                it.isEnabled && DayOfWeekMask.contains(it.daysOfWeekMask, selectedDate.dayOfWeek)
-            }
-            val sortMin = rem?.let { it.hour * 60 + it.minute } ?: Int.MAX_VALUE
-            list.add(TodayTimelineItem.HabitItem(habit, entry, rem, sortMin))
-        }
-        list.sortedWith(
-            compareBy<TodayTimelineItem> { it.sortMinute }
-                .thenBy { if (it is TodayTimelineItem.CalendarItem) 0 else 1 }
-        )
-    }
-
     val modeLabel = when (activeNotificationMode) {
-        NotificationMode.TOP_SHADE_INLINE -> "Shade"
-        NotificationMode.BOTTOM_QUICK_LOG_SHEET -> "Sheet"
-        NotificationMode.FULL_SCREEN_FOCUS_CARD -> "Focus"
+        NotificationMode.TOP_SHADE_INLINE -> stringResource(R.string.today_mode_shade)
+        NotificationMode.BOTTOM_QUICK_LOG_SHEET -> stringResource(R.string.today_mode_sheet)
     }
 
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d") }
+    val localizedDateFormatter = remember(locale) {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+    }
+    val formattedSelectedDate = remember(selectedDate, localizedDateFormatter) {
+        selectedDate.format(localizedDateFormatter)
+    }
+
+    fun guardFuture(action: () -> Unit) {
+        if (isFutureDay) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    message = futureBlockedMsg,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        } else {
+            action()
+        }
+    }
+
+    fun pulseHaptic() {
+        if (hapticsEnabled) {
+            TomoNotificationSounds.triggerTomoHaptic(context)
+        }
+    }
 
     Scaffold(
         containerColor = c.canvas,
@@ -226,37 +297,38 @@ fun TodayScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .statusBarsPadding(),
+                .padding(innerPadding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top bar: Title + Mode badge + Focus pill + Add pill
-            item(key = "header") {
-                Row(
+            // Top bar: Row 1 = Title + Mode pill (start), Focus + Add pills (end);
+            // Row 2 = full-width Date + Progress (start), circular 48dp Off Mode toggle (end)
+            item(key = "header", contentType = "header") {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = if (selectedDate == today) "Today" else selectedDate.format(dateFormatter),
+                                text = if (selectedDate == today) stringResource(R.string.today_title) else formattedSelectedDate,
                                 color = c.inkPrimary,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.semantics { heading() }
                             )
                             Surface(
                                 shape = CircleShape,
@@ -277,76 +349,116 @@ fun TodayScreen(
                                 )
                             }
                         }
-                        val focusSuffix = if (todayFocusMinutes > 0) " · ${todayFocusMinutes}m" else ""
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                onClick = onOpenFocus,
+                                shape = CircleShape,
+                                color = c.surface,
+                                border = BorderStroke(1.dp, c.hairline),
+                                shadowElevation = 0.dp,
+                                tonalElevation = 0.dp,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = TomoUiIcons.Timer),
+                                        contentDescription = null,
+                                        tint = c.inkPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.today_focus_chip),
+                                        color = c.inkPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = onOpenCreateHabit,
+                                shape = CircleShape,
+                                color = c.accent,
+                                shadowElevation = 0.dp,
+                                tonalElevation = 0.dp,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = null,
+                                        tint = c.onAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.common_add),
+                                        color = c.onAccent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val progressText = stringResource(
+                            R.string.today_progress_summary,
+                            completedCount,
+                            dueOrLoggedHabits.size
+                        )
+                        val focusSuffix = if (todayFocusMinutes > 0) {
+                            " · ${FocusTimerService.formatDurationLocalized(context, todayFocusMinutes)}"
+                        } else {
+                            ""
+                        }
                         Text(
-                            text = "${selectedDate.format(dateFormatter)} · $completedCount/${dueOrLoggedHabits.size} done$focusSuffix",
+                            text = "$formattedSelectedDate · $progressText$focusSuffix",
                             color = c.inkMuted,
                             fontFamily = TomoMonoFamily,
                             fontSize = 12.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            onClick = onOpenFocus,
-                            shape = CircleShape,
-                            color = c.surface,
-                            border = BorderStroke(1.dp, c.hairline),
-                            shadowElevation = 0.dp,
-                            tonalElevation = 0.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Timer,
-                                    contentDescription = "Focus timer",
-                                    tint = c.inkPrimary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Focus",
-                                    color = c.inkPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
 
                         Surface(
-                            onClick = onOpenCreateHabit,
+                            onClick = { onToggleVacationMode(!isVacationMode) },
                             shape = CircleShape,
-                            color = c.accent,
+                            color = if (isVacationMode) c.inkPrimary else c.surface,
+                            border = BorderStroke(1.dp, if (isVacationMode) c.inkPrimary else c.hairline),
                             shadowElevation = 0.dp,
-                            tonalElevation = 0.dp
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Add,
-                                    contentDescription = null,
-                                    tint = c.onAccent,
+                                    painter = painterResource(id = TomoUiIcons.Pause),
+                                    contentDescription = stringResource(R.string.today_vacation_toggle),
+                                    tint = if (isVacationMode) c.surface else c.inkPrimary,
                                     modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Add",
-                                    color = c.onAccent,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
                                 )
                             }
                         }
@@ -354,8 +466,65 @@ fun TodayScreen(
                 }
             }
 
-            // Compact 7-day Week Strip (M T W T F S S)
-            item(key = "week_strip") {
+            // Vacation / Off Mode calm banner
+            if (isVacationMode) {
+                item(key = "vacation_banner", contentType = "banner") {
+                    TomoCard(
+                        recessed = true,
+                        cornerRadius = 10.dp,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.today_vacation_banner_title),
+                                    color = c.inkPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stringResource(R.string.today_vacation_banner_subtitle),
+                                    color = c.inkMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Surface(
+                                onClick = { onToggleVacationMode(false) },
+                                shape = CircleShape,
+                                color = c.inkPrimary,
+                                shadowElevation = 0.dp,
+                                tonalElevation = 0.dp,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.today_vacation_resume),
+                                        color = c.surface,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact 7-day Week Strip (locale-aware narrow weekday letters, heightIn min 52dp)
+            item(key = "week_strip", contentType = "week_strip") {
                 CompactWeekStrip(
                     anchorDate = today,
                     selectedDate = selectedDate,
@@ -365,28 +534,36 @@ fun TodayScreen(
                 )
             }
 
-            // Next Free Gap Context Banner (for today)
+            // Next Free Gap Context Banner (for today, WCAG AA >= 4.5:1)
             if (selectedDate == today && nextFreeGap != null && nextFreeGap.durationMinutes >= 10) {
-                item(key = "free_gap") {
-                    val tintBg = if (c.isDark) c.accent.copy(alpha = 0.14f) else Color(0xFFFBEAE6)
+                item(key = "free_gap", contentType = "banner") {
+                    val tintBg = if (c.isDark) c.recessed else Color(0xFFFBEAE6)
                     val tintFg = if (c.isDark) c.accent else Color(0xFF7D210E)
-                    val rangeText = "${formatMillisTime(nextFreeGap.startMillis, clockFormat)}–${formatMillisTime(nextFreeGap.endMillis, clockFormat)}"
-                    val nextContext = nextFreeGap.nextEventTitle?.let { " · before $it" } ?: ""
+                    val startLabel = formatMillisTime(nextFreeGap.startMillis, clockFormat)
+                    val endLabel = formatMillisTime(nextFreeGap.endMillis, clockFormat)
+                    val durLabel = FocusTimerService.formatDurationLocalized(context, nextFreeGap.durationMinutes)
+                    // Isolate the entire time range in LTR (\u2066...\u2069) so Arabic RTL never reverses start/end AM/PM
+                    val bannerText = stringResource(
+                        R.string.today_free_gap_banner,
+                        "\u2066$startLabel",
+                        "$endLabel\u2069",
+                        durLabel
+                    )
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = tintBg,
-                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.28f)),
+                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.35f)),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Free gap · ${nextFreeGap.durationMinutes}m$nextContext",
+                                text = bannerText,
                                 color = tintFg,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -394,103 +571,279 @@ fun TodayScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = rangeText,
-                                color = tintFg,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
+                            if (!nextFreeGap.nextEventTitle.isNullOrBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = nextFreeGap.nextEventTitle,
+                                    color = c.inkPrimary,
+                                    fontFamily = TomoMonoFamily,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (activeHabits.isEmpty()) {
-                item(key = "empty_state") {
+            if (isHabitsLoaded && activeHabits.isEmpty()) {
+                item(key = "empty_state", contentType = "empty_state") {
+                    val walkName = stringResource(R.string.today_starter_walk)
+                    val waterName = stringResource(R.string.today_starter_water)
+                    val readName = stringResource(R.string.today_starter_read)
+                    val breatheName = stringResource(R.string.today_starter_meditate)
+                    val cupsUnit = stringResource(R.string.today_starter_unit_cups)
+                    val pagesUnit = stringResource(R.string.today_starter_unit_pages)
+
+                    val starters = listOf(
+                        Triple(walkName, "directions_walk", Habit(name = walkName, iconKey = "directions_walk", logType = HabitLogType.CHECK) to listOf(HabitReminder(habitId = 0L, hour = 8, minute = 0))),
+                        Triple(waterName, "water_drop", Habit(name = waterName, iconKey = "water_drop", logType = HabitLogType.COUNTER, targetValue = 6.0, unit = cupsUnit) to listOf(HabitReminder(habitId = 0L, hour = 11, minute = 0))),
+                        Triple(readName, "book", Habit(name = readName, iconKey = "book", logType = HabitLogType.MANUAL_NOTE, targetValue = 15.0, unit = pagesUnit) to listOf(HabitReminder(habitId = 0L, hour = 21, minute = 0))),
+                        Triple(breatheName, "self_improvement", Habit(name = breatheName, iconKey = "self_improvement", logType = HabitLogType.CHECK) to emptyList())
+                    )
+
                     TomoCard(
                         cornerRadius = 12.dp,
                         contentPadding = PaddingValues(20.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.Start
                         ) {
                             Text(
-                                text = "No habits yet",
+                                text = stringResource(R.string.today_empty_title),
                                 color = c.inkPrimary,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Add a 1-tap check, counter, or note habit. Tomo schedules nudges around your Google Calendar.",
+                                text = stringResource(R.string.today_empty_subtitle),
                                 color = c.inkMuted,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp
                             )
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                starters.forEach { (label, iconKey, payload) ->
+                                    Surface(
+                                        onClick = {
+                                            if (onCreateStarterHabit != null) {
+                                                pulseHaptic()
+                                                onCreateStarterHabit(payload.first, payload.second)
+                                            } else {
+                                                onOpenCreateHabit()
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        color = c.recessed,
+                                        border = BorderStroke(1.dp, c.hairline),
+                                        shadowElevation = 0.dp,
+                                        tonalElevation = 0.dp,
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            HabitIconView(
+                                                iconKey = iconKey,
+                                                contentDescription = null,
+                                                tint = c.inkPrimary,
+                                                size = 16.dp
+                                            )
+                                            Text(
+                                                text = label,
+                                                color = c.inkPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             TomoPrimaryPillButton(
-                                text = "+ Create First Habit",
-                                onClick = onOpenCreateHabit
+                                text = stringResource(R.string.today_add_habit),
+                                onClick = onOpenCreateHabit,
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
                 }
-            } else {
-                if (dayEvents.isNotEmpty() || timelineItems.any { it is TodayTimelineItem.HabitItem }) {
-                    item(key = "timeline_label") {
+            } else if (activeHabits.isNotEmpty()) {
+                // Recessed Calendar Events section for selected date
+                if (dayEvents.isNotEmpty()) {
+                    item(key = "schedule_header", contentType = "section_header") {
                         TomoSectionHeader(
-                            title = if (dayEvents.isNotEmpty()) "Schedule & Habits" else "Habits"
+                            title = stringResource(R.string.cal_events_section),
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
+                    items(
+                        items = dayEvents,
+                        key = { "cal_${it.eventId}_${it.startMillis}" },
+                        contentType = { "calendar_event" }
+                    ) { ev ->
+                        CalendarContextBlock(
+                            event = ev,
+                            clockFormat = clockFormat
                         )
                     }
                 }
 
-                items(
-                    items = timelineItems,
-                    key = { it.stableKey }
-                ) { item ->
-                    when (item) {
-                        is TodayTimelineItem.CalendarItem -> {
-                            CalendarContextBlock(
-                                event = item.event,
-                                clockFormat = clockFormat
-                            )
+                // Calm monochrome Morning / Afternoon / Evening / Anytime groups
+                groupedPending.forEach { (bucket, rows) ->
+                    item(key = "group_hdr_${bucket.name}", contentType = "section_header") {
+                        val groupTitle = when (bucket) {
+                            DayTimeBucket.MORNING -> stringResource(R.string.today_group_morning)
+                            DayTimeBucket.AFTERNOON -> stringResource(R.string.today_group_afternoon)
+                            DayTimeBucket.EVENING -> stringResource(R.string.today_group_evening)
+                            DayTimeBucket.ANYTIME -> stringResource(R.string.today_group_anytime)
                         }
+                        TomoSectionHeader(
+                            title = groupTitle,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
 
-                        is TodayTimelineItem.HabitItem -> {
-                            val habit = item.habit
-                            val entry = item.entry
-                            val epochDay = selectedDate.toEpochDay()
-                            val isSatisfied = ScheduleEvaluator.isDaySatisfied(habit, entry, selectedDate)
-                            val isSkipped = entry?.status == EntryStatus.SKIPPED
-
-                            HabitTodayCard(
-                                habit = habit,
-                                entry = entry,
-                                reminder = item.reminder,
-                                isSatisfied = isSatisfied,
-                                isSkipped = isSkipped,
-                                clockFormat = clockFormat,
-                                onToggleCheck = { onToggleCheck(habit.id, epochDay) },
-                                onAdjustCounter = { delta -> onAdjustCounter(habit.id, delta, epochDay) },
-                                onOpenManualDialog = { manualLogTarget = habit },
-                                onSkip = {
+                    items(
+                        items = rows,
+                        key = { "habit_${it.habit.id}" },
+                        contentType = { "habit_card" }
+                    ) { row ->
+                        val habit = row.habit
+                        val epochDay = selectedDate.toEpochDay()
+                        val restMsg = stringResource(R.string.today_rest_day_snackbar, habit.name)
+                        HabitTodayCard(
+                            habit = habit,
+                            entry = row.entry,
+                            reminder = row.reminder,
+                            isSatisfied = row.isSatisfied,
+                            isSkipped = row.isSkipped,
+                            isFutureDay = isFutureDay,
+                            clockFormat = clockFormat,
+                            onToggleCheck = {
+                                guardFuture {
+                                    pulseHaptic()
+                                    onToggleCheck(habit.id, epochDay)
+                                }
+                            },
+                            onAdjustCounter = { delta ->
+                                guardFuture {
+                                    pulseHaptic()
+                                    onAdjustCounter(habit.id, delta, epochDay)
+                                }
+                            },
+                            onOpenManualDialog = {
+                                guardFuture { manualLogTarget = habit }
+                            },
+                            onSkip = {
+                                guardFuture {
                                     onSkipHabit(habit.id, epochDay)
                                     scope.launch {
                                         val res = snackbarHostState.showSnackbar(
-                                            message = "Rest day logged for ${habit.name}",
-                                            actionLabel = "Undo",
+                                            message = restMsg,
+                                            actionLabel = undoLabel,
                                             duration = SnackbarDuration.Short
                                         )
                                         if (res == SnackbarResult.ActionPerformed) {
                                             onUndoEntry(habit.id, epochDay)
                                         }
                                     }
-                                },
-                                onUndoSkip = { onUndoEntry(habit.id, epochDay) },
-                                onOpenDetail = { onOpenDetail(habit.id) }
-                            )
+                                }
+                            },
+                            onUndoSkip = { guardFuture { onUndoEntry(habit.id, epochDay) } },
+                            onOpenDetail = { onOpenDetail(habit.id) }
+                        )
+                    }
+                }
+
+                // Collapsible / dimmed Completed section
+                if (completedRows.isNotEmpty()) {
+                    item(key = "completed_header", contentType = "completed_toggle") {
+                        Surface(
+                            onClick = { completedExpanded = !completedExpanded },
+                            shape = RoundedCornerShape(10.dp),
+                            color = c.recessed,
+                            border = BorderStroke(1.dp, c.hairline),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .semantics { heading() }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.today_group_completed, completedRows.size),
+                                    color = c.inkPrimary,
+                                    fontFamily = TomoMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Icon(
+                                    imageVector = if (completedExpanded) {
+                                        Icons.Outlined.KeyboardArrowUp
+                                    } else {
+                                        Icons.Outlined.KeyboardArrowDown
+                                    },
+                                    contentDescription = null,
+                                    tint = c.inkMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (completedExpanded) {
+                        items(
+                            items = completedRows,
+                            key = { "done_habit_${it.habit.id}" },
+                            contentType = { "habit_card_done" }
+                        ) { row ->
+                            val habit = row.habit
+                            val epochDay = selectedDate.toEpochDay()
+                            Box(modifier = Modifier.alpha(0.76f)) {
+                                HabitTodayCard(
+                                    habit = habit,
+                                    entry = row.entry,
+                                    reminder = row.reminder,
+                                    isSatisfied = row.isSatisfied,
+                                    isSkipped = row.isSkipped,
+                                    isFutureDay = isFutureDay,
+                                    clockFormat = clockFormat,
+                                    onToggleCheck = {
+                                        guardFuture {
+                                            pulseHaptic()
+                                            onToggleCheck(habit.id, epochDay)
+                                        }
+                                    },
+                                    onAdjustCounter = { delta ->
+                                        guardFuture {
+                                            pulseHaptic()
+                                            onAdjustCounter(habit.id, delta, epochDay)
+                                        }
+                                    },
+                                    onOpenManualDialog = {
+                                        guardFuture { manualLogTarget = habit }
+                                    },
+                                    onSkip = {},
+                                    onUndoSkip = { guardFuture { onUndoEntry(habit.id, epochDay) } },
+                                    onOpenDetail = { onOpenDetail(habit.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -505,6 +858,7 @@ fun TodayScreen(
             existingEntry = existingEntry,
             onDismiss = { manualLogTarget = null },
             onSave = { value, note ->
+                pulseHaptic()
                 onOpenManualLog(targetHabit.id, value, note, selectedEpochDay)
                 manualLogTarget = null
             }
@@ -521,10 +875,11 @@ private fun CompactWeekStrip(
     onSelectDate: (LocalDate) -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val monday = remember(anchorDate) {
         anchorDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
-    val dayLetters = remember { listOf("M", "T", "W", "T", "F", "S", "S") }
+    val dateFmt = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -534,43 +889,62 @@ private fun CompactWeekStrip(
             val date = monday.plusDays(i.toLong())
             val isSelected = date == selectedDate
             val isToday = date == anchorDate
+            val isFuture = date.isAfter(anchorDate)
             val epochDay = date.toEpochDay()
-            val anyDone = habits.any { h ->
+            val anyDone = !isFuture && habits.any { h ->
                 val e = entriesByHabit[h.id]?.get(epochDay)
                 ScheduleEvaluator.isDaySatisfied(h, e, date)
+            }
+            val dayLetter = remember(date, locale) {
+                date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
+            }
+            val a11yLabel = if (isSelected) {
+                stringResource(R.string.today_a11y_selected_day, date.format(dateFmt))
+            } else {
+                date.format(dateFmt)
             }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (isSelected) c.accent else c.surface)
                     .border(
                         width = 1.dp,
                         color = when {
                             isSelected -> c.accent
-                            isToday -> c.inkPrimary.copy(alpha = 0.4f)
+                            isToday -> c.inkPrimary
                             else -> c.hairline
                         },
                         shape = RoundedCornerShape(10.dp)
                     )
-                    .clickable { onSelectDate(date) },
+                    .semantics {
+                        contentDescription = a11yLabel
+                        selected = isSelected
+                    }
+                    .clickable { onSelectDate(date) }
+                    .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+                // Full-contrast text (WCAG AA >= 4.5:1 — no washed-out alpha)
                 Text(
-                    text = dayLetters[i],
+                    text = dayLetter,
                     fontFamily = TomoMonoFamily,
                     fontSize = 10.sp,
-                    color = if (isSelected) c.onAccent.copy(alpha = 0.85f) else c.inkMuted
+                    color = if (isSelected) c.onAccent else c.inkMuted
                 )
                 Text(
                     text = date.dayOfMonth.toString(),
                     fontFamily = TomoMonoFamily,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isSelected) c.onAccent else c.inkPrimary
+                    color = when {
+                        isSelected -> c.onAccent
+                        isFuture -> c.inkMuted
+                        else -> c.inkPrimary
+                    }
                 )
                 Box(
                     modifier = Modifier
@@ -597,9 +971,9 @@ private fun CalendarContextBlock(
 ) {
     val c = TomoThemeTokens.colors
     val timeLabel = if (event.allDay) {
-        "All day"
+        stringResource(R.string.cal_all_day)
     } else {
-        "${formatMillisTime(event.startMillis, clockFormat)}–${formatMillisTime(event.endMillis, clockFormat)}"
+        "\u2066${formatMillisTime(event.startMillis, clockFormat)}–${formatMillisTime(event.endMillis, clockFormat)}\u2069"
     }
 
     TomoCard(
@@ -625,16 +999,17 @@ private fun CalendarContextBlock(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = event.title.ifBlank { "Busy event" },
-                    color = c.inkMuted,
+                    text = event.title.ifBlank { stringResource(R.string.cal_busy) },
+                    color = c.inkPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                // Full inkMuted contrast (WCAG AA >= 4.5:1 — removed 0.78f alpha)
                 Text(
-                    text = "${event.calendarName.ifBlank { "Google Calendar" }} · Quiet mode",
-                    color = c.inkMuted.copy(alpha = 0.78f),
+                    text = event.calendarName.ifBlank { stringResource(R.string.today_calendar_quiet_label) },
+                    color = c.inkMuted,
                     fontFamily = TomoMonoFamily,
                     fontSize = 10.sp,
                     maxLines = 1,
@@ -652,6 +1027,7 @@ private fun HabitTodayCard(
     reminder: HabitReminder?,
     isSatisfied: Boolean,
     isSkipped: Boolean,
+    isFutureDay: Boolean,
     clockFormat: ClockFormat,
     onToggleCheck: () -> Unit,
     onAdjustCounter: (Double) -> Unit,
@@ -669,13 +1045,27 @@ private fun HabitTodayCard(
         label = "habit_press_scale"
     )
 
+    val currentCount = (entry?.value ?: 0.0).roundToInt()
+    val targetCount = habit.targetValue.coerceAtLeast(1.0).roundToInt()
+
+    val a11yStateDesc = when {
+        isSatisfied -> stringResource(R.string.today_a11y_habit_done)
+        isSkipped -> stringResource(R.string.today_a11y_habit_skipped)
+        habit.logType == HabitLogType.COUNTER && currentCount > 0 ->
+            stringResource(R.string.today_a11y_habit_partial, currentCount, targetCount)
+        else -> stringResource(R.string.today_a11y_habit_pending)
+    }
+
+    val decDesc = stringResource(R.string.today_counter_decrease)
+    val incDesc = stringResource(R.string.today_counter_increase)
+
     Surface(
         onClick = onOpenDetail,
         interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .heightIn(min = 66.dp),
+            .heightIn(min = 68.dp),
         shape = RoundedCornerShape(12.dp),
         color = c.surface,
         border = BorderStroke(1.dp, c.hairline),
@@ -685,18 +1075,23 @@ private fun HabitTodayCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Left >= 48dp tactile control by LogType
+            // Left >= 48dp tactile control by LogType with TalkBack semantics
             when (habit.logType) {
                 HabitLogType.CHECK -> {
                     Box(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onToggleCheck() },
+                            .semantics {
+                                role = Role.Checkbox
+                                stateDescription = a11yStateDesc
+                                contentDescription = habit.name
+                            }
+                            .clickable(enabled = !isFutureDay) { onToggleCheck() },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -714,7 +1109,7 @@ private fun HabitTodayCard(
                             if (isSatisfied) {
                                 Icon(
                                     imageVector = Icons.Outlined.Check,
-                                    contentDescription = "Completed",
+                                    contentDescription = null,
                                     tint = c.onAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -724,8 +1119,6 @@ private fun HabitTodayCard(
                 }
 
                 HabitLogType.COUNTER -> {
-                    val currentCount = (entry?.value ?: 0.0).roundToInt()
-                    val targetCount = habit.targetValue.coerceAtLeast(1.0).roundToInt()
                     Row(
                         modifier = Modifier
                             .height(48.dp)
@@ -735,41 +1128,41 @@ private fun HabitTodayCard(
                                 width = 1.dp,
                                 color = if (isSatisfied) c.accent else c.hairline,
                                 shape = RoundedCornerShape(10.dp)
-                            ),
+                            )
+                            .semantics {
+                                stateDescription = a11yStateDesc
+                            },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // >= 48dp touch target for decrement
                         Box(
                             modifier = Modifier
-                                .size(width = 30.dp, height = 48.dp)
-                                .clickable { onAdjustCounter(-1.0) },
+                                .size(48.dp)
+                                .semantics { contentDescription = "$decDesc ${habit.name}" }
+                                .clickable(enabled = !isFutureDay) { onAdjustCounter(-1.0) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Remove,
-                                contentDescription = "Decrement",
-                                tint = if (isSatisfied) c.onAccent else c.inkMuted,
-                                modifier = Modifier.size(14.dp)
+                                painter = painterResource(id = TomoUiIcons.Minus),
+                                contentDescription = null,
+                                tint = if (isSatisfied) c.onAccent else c.inkPrimary,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
+                        Text(
+                            text = stringResource(R.string.today_status_counter, currentCount, targetCount),
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSatisfied) c.onAccent else c.inkPrimary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        // >= 48dp touch target for increment (WCAG AA contrast >= 4.5:1)
                         Box(
                             modifier = Modifier
-                                .height(48.dp)
-                                .clickable { onAdjustCounter(1.0) }
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "$currentCount/$targetCount",
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSatisfied) c.onAccent else c.inkPrimary
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(width = 32.dp, height = 48.dp)
-                                .clickable { onAdjustCounter(1.0) },
+                                .size(48.dp)
+                                .semantics { contentDescription = "$incDesc ${habit.name}" }
+                                .clickable(enabled = !isFutureDay) { onAdjustCounter(1.0) },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -777,7 +1170,7 @@ private fun HabitTodayCard(
                                 fontFamily = TomoMonoFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSatisfied) c.onAccent else c.accent
+                                color = if (isSatisfied) c.onAccent else c.inkPrimary
                             )
                         }
                     }
@@ -786,19 +1179,28 @@ private fun HabitTodayCard(
                 HabitLogType.MANUAL_NOTE -> {
                     Surface(
                         onClick = onOpenManualDialog,
+                        enabled = !isFutureDay,
                         shape = RoundedCornerShape(8.dp),
                         color = if (isSatisfied) c.accent else c.recessed,
                         border = BorderStroke(1.dp, if (isSatisfied) c.accent else c.hairline),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                stateDescription = a11yStateDesc
+                            }
                     ) {
                         Box(
                             modifier = Modifier.padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isSatisfied) "Logged ✓" else "Log",
+                                text = if (isSatisfied) {
+                                    stringResource(R.string.today_status_logged)
+                                } else {
+                                    stringResource(R.string.today_status_tap_log)
+                                },
                                 fontFamily = TomoMonoFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -834,9 +1236,10 @@ private fun HabitTodayCard(
                     )
                 }
 
-                if (habit.question.isNotBlank()) {
+                val prompt = habit.effectivePrompt
+                if (prompt.isNotBlank()) {
                     Text(
-                        text = habit.question,
+                        text = prompt,
                         color = c.inkMuted,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -844,14 +1247,16 @@ private fun HabitTodayCard(
                     )
                 }
 
+                val schedSummary = localizedScheduleSummary(habit)
+                val restDayLabel = stringResource(R.string.today_status_rest_day)
                 val metaParts = buildList {
                     if (reminder != null) add(formatTime(reminder.hour, reminder.minute, clockFormat))
-                    add(ScheduleEvaluator.scheduleSummary(habit))
+                    add(schedSummary)
                     if (habit.unit.isNotBlank() && habit.logType == HabitLogType.COUNTER) {
                         add(habit.unit)
                     }
                     if (isSkipped) {
-                        add("Rest day")
+                        add(restDayLabel)
                     } else {
                         entry?.note?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }
@@ -867,30 +1272,34 @@ private fun HabitTodayCard(
                 )
             }
 
-            // Forgiving Skip / Undo chip
-            if (isSkipped) {
-                TextButton(
-                    onClick = onUndoSkip,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "Undo",
-                        fontFamily = TomoMonoFamily,
-                        fontSize = 11.sp,
-                        color = c.accent
-                    )
-                }
-            } else if (!isSatisfied) {
-                TextButton(
-                    onClick = onSkip,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "Skip",
-                        fontFamily = TomoMonoFamily,
-                        fontSize = 11.sp,
-                        color = c.inkMuted
-                    )
+            // Forgiving Skip / Undo chip (>= 48dp height)
+            if (!isFutureDay) {
+                if (isSkipped) {
+                    TextButton(
+                        onClick = onUndoSkip,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.common_undo),
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 11.sp,
+                            color = c.accent
+                        )
+                    }
+                } else if (!isSatisfied) {
+                    TextButton(
+                        onClick = onSkip,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.common_skip),
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 11.sp,
+                            color = c.inkMuted
+                        )
+                    }
                 }
             }
         }
@@ -898,7 +1307,7 @@ private fun HabitTodayCard(
 }
 
 @Composable
-private fun ManualLogDialog(
+fun ManualLogDialog(
     habit: Habit,
     existingEntry: HabitEntry?,
     onDismiss: () -> Unit,
@@ -915,6 +1324,9 @@ private fun ManualLogDialog(
     }
     var noteInput by remember { mutableStateOf(existingEntry?.note.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    val errInvalidNumber = stringResource(R.string.today_manual_log_error_number)
+    val errBlank = stringResource(R.string.today_manual_log_error_blank)
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -935,7 +1347,7 @@ private fun ManualLogDialog(
                 ) {
                     HabitIconView(iconKey = habit.iconKey, contentDescription = null, size = 20.dp)
                     Text(
-                        text = habit.name,
+                        text = stringResource(R.string.today_manual_log_title, habit.name),
                         color = c.inkPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -944,9 +1356,9 @@ private fun ManualLogDialog(
                     )
                 }
 
-                if (habit.personalCue.isNotBlank()) {
+                if (habit.effectivePrompt.isNotBlank()) {
                     Text(
-                        text = habit.personalCue,
+                        text = habit.effectivePrompt,
                         color = c.inkMuted,
                         fontSize = 12.sp
                     )
@@ -955,11 +1367,22 @@ private fun ManualLogDialog(
                 if (needsNumeric) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = if (habit.unit.isNotBlank()) "Value (${habit.unit})" else "Value",
+                            text = if (habit.unit.isNotBlank()) {
+                                stringResource(R.string.today_manual_log_value_label, habit.unit)
+                            } else {
+                                stringResource(R.string.today_manual_log_value_plain)
+                            },
                             color = c.inkMuted,
                             fontFamily = TomoMonoFamily,
                             fontSize = 11.sp
                         )
+                        val targetPlaceholder = buildString {
+                            append(habit.targetValue.roundToInt())
+                            if (habit.unit.isNotBlank()) {
+                                append(" ")
+                                append(habit.unit.trim())
+                            }
+                        }
                         OutlinedTextField(
                             value = valueInput,
                             onValueChange = {
@@ -968,7 +1391,7 @@ private fun ManualLogDialog(
                             },
                             placeholder = {
                                 Text(
-                                    text = "Target: ${habit.targetValue.roundToInt()} ${habit.unit}".trim(),
+                                    text = stringResource(R.string.rem_target_prefix, targetPlaceholder),
                                     color = c.inkMuted
                                 )
                             },
@@ -983,7 +1406,7 @@ private fun ManualLogDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Quick note",
+                        text = stringResource(R.string.today_manual_log_note_label),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
@@ -994,7 +1417,9 @@ private fun ManualLogDialog(
                             noteInput = it
                             validationError = null
                         },
-                        placeholder = { Text("What did you complete?", color = c.inkMuted) },
+                        placeholder = {
+                            Text(stringResource(R.string.today_manual_log_note_placeholder), color = c.inkMuted)
+                        },
                         maxLines = 3,
                         shape = RoundedCornerShape(10.dp),
                         colors = sheetTextFieldColors(),
@@ -1016,31 +1441,37 @@ private fun ManualLogDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = c.inkMuted)
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.common_cancel), color = c.inkMuted)
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            val parsed = valueInput.trim().toDoubleOrNull()
-                            if (needsNumeric && valueInput.isNotBlank() && parsed == null) {
-                                validationError = "Enter a valid number"
+                            val trimmedVal = valueInput.trim()
+                            val parsed = trimmedVal.toDoubleOrNull()
+                            if (needsNumeric && trimmedVal.isNotEmpty() && parsed == null) {
+                                validationError = errInvalidNumber
                                 return@Button
                             }
-                            if (parsed == null && noteInput.isBlank() && existingEntry == null) {
-                                onSave(habit.targetValue.coerceAtLeast(1.0), "")
-                            } else {
-                                onSave(parsed, noteInput.trim())
+                            // Never silently fabricate targetValue on blank submit!
+                            if (parsed == null && noteInput.trim().isEmpty()) {
+                                validationError = errBlank
+                                return@Button
                             }
+                            onSave(parsed, noteInput.trim())
                         },
                         shape = CircleShape,
                         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = c.accent,
                             contentColor = c.onAccent
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Save Log", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.common_save), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1058,10 +1489,12 @@ fun CreateEditHabitSheet(
     onSave: (Habit, List<HabitReminder>) -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var name by rememberSaveable { mutableStateOf(initialHabit?.name.orEmpty()) }
-    var question by rememberSaveable { mutableStateOf(initialHabit?.question.orEmpty()) }
+    // Merged single prompt field (backward-compatible with legacy question / personalCue)
+    var prompt by rememberSaveable { mutableStateOf(initialHabit?.effectivePrompt.orEmpty()) }
     var iconKey by rememberSaveable { mutableStateOf(initialHabit?.iconKey ?: "book") }
     var logType by rememberSaveable { mutableStateOf(initialHabit?.logType ?: HabitLogType.CHECK) }
     var targetValueText by rememberSaveable {
@@ -1076,7 +1509,6 @@ fun CreateEditHabitSheet(
     var daysMask by rememberSaveable { mutableIntStateOf(initialHabit?.daysOfWeekMask ?: DayOfWeekMask.ALL_DAYS) }
     var timesPerWeek by rememberSaveable { mutableIntStateOf((initialHabit?.timesPerWeek ?: 3).coerceIn(1, 7)) }
     var intervalDays by rememberSaveable { mutableIntStateOf((initialHabit?.intervalDays ?: 2).coerceIn(2, 30)) }
-    var personalCue by rememberSaveable { mutableStateOf(initialHabit?.personalCue.orEmpty()) }
     var smartGapDelay by rememberSaveable { mutableStateOf(initialHabit?.smartGapDelayEnabled ?: true) }
 
     val firstReminder = remember(initialReminders) { initialReminders.firstOrNull() }
@@ -1087,6 +1519,8 @@ fun CreateEditHabitSheet(
     var showIconPicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
+
+    val nameRequiredMsg = stringResource(R.string.habit_name_error)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1119,20 +1553,32 @@ fun CreateEditHabitSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (initialHabit == null) "New Habit" else "Edit Habit",
+                        text = if (initialHabit == null) {
+                            stringResource(R.string.habit_create_title)
+                        } else {
+                            stringResource(R.string.habit_edit_title)
+                        },
                         color = c.inkPrimary,
                         fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close", tint = c.inkPrimary)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.common_close),
+                            tint = c.inkPrimary
+                        )
                     }
                 }
 
                 // Name + Inline Validation
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Habit Name",
+                        text = stringResource(R.string.habit_name_label),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
@@ -1143,7 +1589,7 @@ fun CreateEditHabitSheet(
                             name = it
                             if (nameError != null) nameError = null
                         },
-                        placeholder = { Text("e.g. Morning Walk, Read 15 Pages", color = c.inkMuted) },
+                        placeholder = { Text(stringResource(R.string.habit_name_placeholder), color = c.inkMuted) },
                         singleLine = true,
                         isError = nameError != null,
                         shape = RoundedCornerShape(10.dp),
@@ -1160,31 +1606,26 @@ fun CreateEditHabitSheet(
                     }
                 }
 
-                // Habit Question
+                // Merged Single Prompt / Cue field
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Habit Question",
+                        text = stringResource(R.string.habit_prompt_label),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
                     )
                     OutlinedTextField(
-                        value = question,
-                        onValueChange = { question = it },
-                        placeholder = { Text("e.g. Did you read 15 pages today?", color = c.inkMuted) },
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        placeholder = { Text(stringResource(R.string.habit_prompt_placeholder), color = c.inkMuted) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         colors = sheetTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
-                        text = "Shown on reminders & quick-log cards",
-                        color = c.inkMuted,
-                        fontSize = 11.sp
-                    )
                 }
 
-                // Quick 8 Monochrome Icons + More (1,763+) ->
+                // Quick 8 Static Monochrome Icons + More icons
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1192,7 +1633,7 @@ fun CreateEditHabitSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Monochrome Icon",
+                            text = stringResource(R.string.habit_icon_label),
                             color = c.inkMuted,
                             fontFamily = TomoMonoFamily,
                             fontSize = 11.sp
@@ -1203,16 +1644,28 @@ fun CreateEditHabitSheet(
                             color = c.recessed,
                             border = BorderStroke(1.dp, c.hairline),
                             shadowElevation = 0.dp,
-                            tonalElevation = 0.dp
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text(
-                                text = "More (1,763+) →",
-                                color = c.inkPrimary,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.habit_icon_more),
+                                    color = c.inkPrimary,
+                                    fontFamily = TomoMonoFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = c.inkPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
 
@@ -1232,13 +1685,13 @@ fun CreateEditHabitSheet(
                             ) {
                                 HabitIconView(
                                     iconKey = iconKey,
-                                    contentDescription = "Selected icon",
+                                    contentDescription = null,
                                     tint = c.onAccent,
                                     size = 20.dp
                                 )
                             }
                             Text(
-                                text = "Custom catalog icon selected",
+                                text = iconKey.replace('_', ' '),
                                 color = c.inkMuted,
                                 fontFamily = TomoMonoFamily,
                                 fontSize = 11.sp
@@ -1268,7 +1721,7 @@ fun CreateEditHabitSheet(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = opt.icon,
+                                                painter = painterResource(id = opt.iconRes),
                                                 contentDescription = opt.label,
                                                 tint = if (selected) c.onAccent else c.inkPrimary,
                                                 modifier = Modifier.size(20.dp)
@@ -1281,10 +1734,10 @@ fun CreateEditHabitSheet(
                     }
                 }
 
-                // 3-way Log Type: Check | Counter | Manual Note
+                // 3-way Log Type
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Log Type",
+                        text = stringResource(R.string.habit_log_type_label),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
@@ -1294,9 +1747,9 @@ fun CreateEditHabitSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val types = listOf(
-                            HabitLogType.CHECK to "Check",
-                            HabitLogType.COUNTER to "Counter",
-                            HabitLogType.MANUAL_NOTE to "Manual Note"
+                            HabitLogType.CHECK to stringResource(R.string.habit_log_type_check),
+                            HabitLogType.COUNTER to stringResource(R.string.habit_log_type_counter),
+                            HabitLogType.MANUAL_NOTE to stringResource(R.string.habit_log_type_manual)
                         )
                         types.forEach { (type, label) ->
                             val selected = logType == type
@@ -1309,15 +1762,19 @@ fun CreateEditHabitSheet(
                                 tonalElevation = 0.dp,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Text(
                                         text = label,
                                         color = if (selected) c.surface else c.inkPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1332,7 +1789,7 @@ fun CreateEditHabitSheet(
                             OutlinedTextField(
                                 value = targetValueText,
                                 onValueChange = { targetValueText = it },
-                                label = { Text("Target", fontSize = 12.sp) },
+                                label = { Text(stringResource(R.string.habit_target_label), fontSize = 12.sp) },
                                 placeholder = { Text("3", color = c.inkMuted) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1343,8 +1800,8 @@ fun CreateEditHabitSheet(
                             OutlinedTextField(
                                 value = unitText,
                                 onValueChange = { unitText = it },
-                                label = { Text("Unit (optional)", fontSize = 12.sp) },
-                                placeholder = { Text("cups / pages", color = c.inkMuted) },
+                                label = { Text(stringResource(R.string.habit_unit_label), fontSize = 12.sp) },
+                                placeholder = { Text(stringResource(R.string.habit_unit_placeholder), color = c.inkMuted) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(10.dp),
                                 colors = sheetTextFieldColors(),
@@ -1354,19 +1811,19 @@ fun CreateEditHabitSheet(
                     }
                 }
 
-                // Flexible Schedule: Daily | Specific Days | X / week | Every N days
+                // Flexible Schedule
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Schedule",
+                        text = stringResource(R.string.habit_schedule_label),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
                     )
                     val scheduleOptions = listOf(
-                        ScheduleType.DAILY to "Daily",
-                        ScheduleType.SPECIFIC_DAYS to "Specific Days",
-                        ScheduleType.TIMES_PER_WEEK to "X / week",
-                        ScheduleType.EVERY_N_DAYS to "Every N days"
+                        ScheduleType.DAILY to stringResource(R.string.habit_schedule_daily),
+                        ScheduleType.SPECIFIC_DAYS to stringResource(R.string.habit_schedule_specific),
+                        ScheduleType.TIMES_PER_WEEK to stringResource(R.string.habit_schedule_times_week),
+                        ScheduleType.EVERY_N_DAYS to stringResource(R.string.habit_schedule_every_n)
                     )
                     val schedRows = scheduleOptions.chunked(2)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1386,7 +1843,7 @@ fun CreateEditHabitSheet(
                                         tonalElevation = 0.dp,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(42.dp)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
@@ -1408,17 +1865,11 @@ fun CreateEditHabitSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val days = listOf(
-                                    DayOfWeek.MONDAY to "M",
-                                    DayOfWeek.TUESDAY to "T",
-                                    DayOfWeek.WEDNESDAY to "W",
-                                    DayOfWeek.THURSDAY to "T",
-                                    DayOfWeek.FRIDAY to "F",
-                                    DayOfWeek.SATURDAY to "S",
-                                    DayOfWeek.SUNDAY to "S"
-                                )
-                                days.forEach { (dow, letter) ->
+                                DayOfWeek.entries.forEach { dow ->
                                     val active = DayOfWeekMask.contains(daysMask, dow)
+                                    val letter = remember(dow, locale) {
+                                        dow.getDisplayName(TextStyle.NARROW, locale)
+                                    }
                                     Surface(
                                         onClick = {
                                             val toggled = DayOfWeekMask.toggle(daysMask, dow)
@@ -1431,7 +1882,7 @@ fun CreateEditHabitSheet(
                                         tonalElevation = 0.dp,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(40.dp)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
@@ -1439,7 +1890,7 @@ fun CreateEditHabitSheet(
                                                 fontFamily = TomoMonoFamily,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (active) c.onAccent else c.inkMuted
+                                                color = if (active) c.onAccent else c.inkPrimary
                                             )
                                         }
                                     }
@@ -1449,8 +1900,8 @@ fun CreateEditHabitSheet(
 
                         ScheduleType.TIMES_PER_WEEK -> {
                             ScheduleStepperRow(
-                                label = "Target frequency",
-                                valueLabel = "$timesPerWeek / week",
+                                label = stringResource(R.string.habit_schedule_target_freq),
+                                valueLabel = stringResource(R.string.habit_schedule_times_week_summary, timesPerWeek),
                                 onDecrement = { if (timesPerWeek > 1) timesPerWeek-- },
                                 onIncrement = { if (timesPerWeek < 7) timesPerWeek++ }
                             )
@@ -1458,8 +1909,8 @@ fun CreateEditHabitSheet(
 
                         ScheduleType.EVERY_N_DAYS -> {
                             ScheduleStepperRow(
-                                label = "Repeat interval",
-                                valueLabel = "Every $intervalDays days",
+                                label = stringResource(R.string.habit_schedule_repeat_interval),
+                                valueLabel = stringResource(R.string.habit_schedule_every_n_summary, intervalDays),
                                 onDecrement = { if (intervalDays > 2) intervalDays-- },
                                 onIncrement = { if (intervalDays < 30) intervalDays++ }
                             )
@@ -1484,13 +1935,20 @@ fun CreateEditHabitSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Reminder",
+                                    text = stringResource(R.string.habit_reminder_label),
                                     color = c.inkPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = if (reminderEnabled) "Scheduled at ${formatTime(reminderHour, reminderMinute, clockFormat)}" else "Off",
+                                    text = if (reminderEnabled) {
+                                        stringResource(
+                                            R.string.habit_reminder_scheduled,
+                                            formatTime(reminderHour, reminderMinute, clockFormat)
+                                        )
+                                    } else {
+                                        stringResource(R.string.common_disabled)
+                                    },
                                     color = c.inkMuted,
                                     fontFamily = TomoMonoFamily,
                                     fontSize = 11.sp
@@ -1517,7 +1975,9 @@ fun CreateEditHabitSheet(
                                 border = BorderStroke(1.dp, c.hairline),
                                 shadowElevation = 0.dp,
                                 tonalElevation = 0.dp,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -1529,13 +1989,13 @@ fun CreateEditHabitSheet(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Schedule,
+                                            painter = painterResource(id = TomoUiIcons.Schedule),
                                             contentDescription = null,
                                             tint = c.accent,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "Reminder Time",
+                                            text = stringResource(R.string.habit_reminder_time_label),
                                             color = c.inkPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium
@@ -1561,13 +2021,13 @@ fun CreateEditHabitSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
-                                    text = "Smart Free-Gap Nudge",
+                                    text = stringResource(R.string.habit_smart_delay_label),
                                     color = c.inkPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Delay nudges during calendar events until the next free gap",
+                                    text = stringResource(R.string.habit_smart_delay_desc),
                                     color = c.inkMuted,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp
@@ -1588,25 +2048,6 @@ fun CreateEditHabitSheet(
                     }
                 }
 
-                // Optional 1-line Personal cue
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Personal Cue (optional, 1 line)",
-                        color = c.inkMuted,
-                        fontFamily = TomoMonoFamily,
-                        fontSize = 11.sp
-                    )
-                    OutlinedTextField(
-                        value = personalCue,
-                        onValueChange = { personalCue = it },
-                        placeholder = { Text("e.g. Right after morning coffee", color = c.inkMuted) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = sheetTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -1618,12 +2059,11 @@ fun CreateEditHabitSheet(
                     .background(c.surface)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                // Always-enabled Vermilion Save Habit button
                 Button(
                     onClick = {
                         val trimmedName = name.trim()
                         if (trimmedName.isBlank()) {
-                            nameError = "Please enter a habit name"
+                            nameError = nameRequiredMsg
                             return@Button
                         }
                         val parsedTarget = when (logType) {
@@ -1635,9 +2075,11 @@ fun CreateEditHabitSheet(
                             ScheduleType.SPECIFIC_DAYS -> daysMask.takeIf { it != 0 } ?: DayOfWeekMask.ALL_DAYS
                             else -> DayOfWeekMask.ALL_DAYS
                         }
+                        val trimmedPrompt = prompt.trim()
                         val habit = (initialHabit ?: Habit(name = trimmedName)).copy(
                             name = trimmedName,
-                            question = question.trim(),
+                            question = trimmedPrompt,
+                            personalCue = "",
                             iconKey = iconKey,
                             logType = logType,
                             targetValue = parsedTarget,
@@ -1646,7 +2088,6 @@ fun CreateEditHabitSheet(
                             daysOfWeekMask = resolvedMask,
                             timesPerWeek = timesPerWeek,
                             intervalDays = intervalDays,
-                            personalCue = personalCue.trim(),
                             smartGapDelayEnabled = smartGapDelay
                         )
                         val reminders = if (reminderEnabled) {
@@ -1676,7 +2117,7 @@ fun CreateEditHabitSheet(
                         .height(50.dp)
                 ) {
                     Text(
-                        text = "Save Habit",
+                        text = stringResource(R.string.habit_save_cta),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1709,6 +2150,22 @@ fun CreateEditHabitSheet(
 }
 
 @Composable
+internal fun localizedScheduleSummary(habit: Habit): String = when (habit.scheduleType) {
+    ScheduleType.DAILY -> stringResource(R.string.habit_schedule_daily)
+    ScheduleType.SPECIFIC_DAYS -> {
+        val locale = Locale.getDefault()
+        val active = DayOfWeek.entries
+            .filter { DayOfWeekMask.contains(habit.daysOfWeekMask, it) }
+            .map { it.getDisplayName(TextStyle.SHORT, locale) }
+        if (active.size == 7) stringResource(R.string.habit_schedule_daily) else active.joinToString(", ")
+    }
+    ScheduleType.TIMES_PER_WEEK ->
+        stringResource(R.string.habit_schedule_times_week_summary, habit.timesPerWeek.coerceIn(1, 7))
+    ScheduleType.EVERY_N_DAYS ->
+        stringResource(R.string.habit_schedule_every_n_summary, habit.intervalDays.coerceAtLeast(2))
+}
+
+@Composable
 private fun ScheduleStepperRow(
     label: String,
     valueLabel: String,
@@ -1716,6 +2173,8 @@ private fun ScheduleStepperRow(
     onIncrement: () -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val decDesc = stringResource(R.string.today_counter_decrease)
+    val incDesc = stringResource(R.string.today_counter_increase)
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = c.recessed,
@@ -1733,11 +2192,12 @@ private fun ScheduleStepperRow(
                 text = label,
                 color = c.inkPrimary,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
                     onClick = onDecrement,
@@ -1746,10 +2206,15 @@ private fun ScheduleStepperRow(
                     border = BorderStroke(1.dp, c.hairline),
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Remove, contentDescription = "Decrease", tint = c.inkPrimary, modifier = Modifier.size(16.dp))
+                        Icon(
+                            painter = painterResource(id = TomoUiIcons.Minus),
+                            contentDescription = decDesc,
+                            tint = c.inkPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
                 Text(
@@ -1766,10 +2231,15 @@ private fun ScheduleStepperRow(
                     border = BorderStroke(1.dp, c.hairline),
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Increase", tint = c.inkPrimary, modifier = Modifier.size(16.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = incDesc,
+                            tint = c.inkPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }

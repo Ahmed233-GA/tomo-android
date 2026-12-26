@@ -2,23 +2,44 @@ package com.tomo.habits.core.data
 
 import com.tomo.habits.core.domain.Habit
 import com.tomo.habits.core.domain.HabitLogType
+import com.tomo.habits.core.domain.NotificationMode
 import com.tomo.habits.core.domain.TomoNotificationSound
-import com.tomo.habits.feature.settings.AppUpdateManager
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TomoV11ContractsTest {
 
     @Test
-    fun allTenCustomNotificationSoundsHaveUniqueIdsAndRawResNames() {
+    fun fiveSignatureNotificationSoundsHaveUniqueIdsAndGracefulFallback() {
         val sounds = TomoNotificationSound.entries
-        assertEquals(10, sounds.size)
-        assertEquals(10, sounds.map { it.id }.toSet().size)
-        assertEquals(10, sounds.map { it.rawResName }.toSet().size)
+        assertEquals(5, sounds.size)
+        assertEquals(
+            setOf("braun_chime", "warm_marimba", "glass_tap", "bamboo_knock", "deep_gong"),
+            sounds.map { it.id }.toSet()
+        )
+        assertEquals(5, sounds.map { it.rawResName }.toSet().size)
+        // Legacy trimmed sound IDs and unknown IDs fall back cleanly to BRAUN_CHIME
         assertEquals(TomoNotificationSound.BRAUN_CHIME, TomoNotificationSound.fromId("unknown_id"))
+        assertEquals(TomoNotificationSound.BRAUN_CHIME, TomoNotificationSound.fromId("soft_kalimba"))
         assertEquals(TomoNotificationSound.DEEP_GONG, TomoNotificationSound.fromId("deep_gong"))
+    }
+
+    @Test
+    fun notificationModeRemovesMode3AndMapsLegacyFullScreenToQuickSheet() {
+        assertEquals(2, NotificationMode.entries.size)
+        assertEquals(
+            NotificationMode.BOTTOM_QUICK_LOG_SHEET,
+            NotificationMode.fromNameOrDefault("FULL_SCREEN_FOCUS_CARD")
+        )
+        assertEquals(
+            NotificationMode.TOP_SHADE_INLINE,
+            NotificationMode.fromNameOrDefault("TOP_SHADE_INLINE")
+        )
+        assertEquals(
+            NotificationMode.BOTTOM_QUICK_LOG_SHEET,
+            NotificationMode.fromNameOrDefault(null)
+        )
     }
 
     @Test
@@ -44,14 +65,5 @@ class TomoV11ContractsTest {
     fun roomMigration1To2HasExpectedVersions() {
         assertEquals(1, TomoDatabase.MIGRATION_1_2.startVersion)
         assertEquals(2, TomoDatabase.MIGRATION_1_2.endVersion)
-    }
-
-    @Test
-    fun appUpdateManagerComparesSemanticVersionsAccurately() {
-        assertTrue(AppUpdateManager.isVersionNewer("1.1.1", "1.1.0"))
-        assertTrue(AppUpdateManager.isVersionNewer("v1.2.0", "1.1.0"))
-        assertTrue(AppUpdateManager.isVersionNewer("2.0.0", "1.9.9"))
-        assertFalse(AppUpdateManager.isVersionNewer("1.1.0", "1.1.0"))
-        assertFalse(AppUpdateManager.isVersionNewer("1.0.9", "1.1.0"))
     }
 }

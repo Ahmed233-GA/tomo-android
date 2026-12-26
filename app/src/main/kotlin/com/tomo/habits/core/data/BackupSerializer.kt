@@ -11,6 +11,10 @@ import com.tomo.habits.core.domain.ScheduleType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class TomoBackupSnapshot(
@@ -35,11 +39,28 @@ data class BackupFocusSession(
     val note: String = ""
 )
 
+data class BackupImportSummary(
+    val schemaVersion: Int,
+    val exportedAtMillis: Long,
+    val habitCount: Int,
+    val entryCount: Int,
+    val reminderCount: Int,
+    val focusSessionCount: Int
+)
+
 data class RestoredTomoSnapshot(
     val habits: List<Habit>,
     val entries: List<HabitEntry>,
     val reminders: List<HabitReminder>,
-    val focusSessions: List<FocusSession>
+    val focusSessions: List<FocusSession>,
+    val summary: BackupImportSummary = BackupImportSummary(
+        schemaVersion = BackupSerializer.CURRENT_SCHEMA_VERSION,
+        exportedAtMillis = 0L,
+        habitCount = habits.size,
+        entryCount = entries.size,
+        reminderCount = reminders.size,
+        focusSessionCount = focusSessions.size
+    )
 )
 
 @Serializable
@@ -85,6 +106,9 @@ data class BackupReminder(
 
 object BackupSerializer {
 
+    const val MIN_SUPPORTED_SCHEMA_VERSION = 1
+    const val CURRENT_SCHEMA_VERSION = 2
+
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -98,6 +122,7 @@ object BackupSerializer {
         focusSessions: List<FocusSession> = emptyList()
     ): String {
         val snapshot = TomoBackupSnapshot(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
             habits = habits.map {
                 BackupHabit(
                     id = it.id,
@@ -156,9 +181,49 @@ object BackupSerializer {
         return json.encodeToString(snapshot)
     }
 
+    /** Validates and previews backup counts without writing to Room. */
+    fun validateAndInspect(rawJson: String): Result<BackupImportSummary> =
+        runCatching { importSnapshotFull(rawJson).summary }
+
+    /**
+     * Validates `schemaVersion` and required collections BEFORE returning a snapshot so malformed
+     * or empty `{}` JSON files can never wipe local Room data.
+     */
     fun importSnapshotFull(rawJson: String): RestoredTomoSnapshot {
+        require(rawJson.isNotBlank()) { "Backup JSON is empty." }
+
+        val rootElement = runCatching { json.parseToJsonElement(rawJson) }.getOrElse {
+            throw IllegalArgumentException("Backup file is not valid JSON.", it)
+        }
+        val rootObj = rootElement as? JsonObject
+            ?: throw IllegalArgumentException("Backup root must be a JSON object.")
+
+        val schemaVersionElement = rootObj["schemaVersion"]
+            ?: throw IllegalArgumentException("Backup is missing required 'schemaVersion' field.")
+        val schemaVersion = runCatching { schemaVersionElement.jsonPrimitive.intOrNull }.getOrNull()
+            ?: throw IllegalArgumentException("Backup 'schemaVersion' must be an integer.")
+        require(schemaVersion in MIN_SUPPORTED_SCHEMA_VERSION..CURRENT_SCHEMA_VERSION) {
+            "Unsupported backup schemaVersion: $schemaVersion (supported: $MIN_SUPPORTED_SCHEMA_VERSION..$CURRENT_SCHEMA_VERSION)."
+        }
+
+        val habitsEl = rootObj["habits"]
+            ?: throw IllegalArgumentException("Backup is missing required 'habits' collection.")
+        require(habitsEl is JsonArray) { "Backup 'habits' must be a JSON array." }
+
+        val entriesEl = rootObj["entries"]
+            ?: throw IllegalArgumentException("Backup is missing required 'entries' collection.")
+        require(entriesEl is JsonArray) { "Backup 'entries' must be a JSON array." }
+
+        rootObj["reminders"]?.let {
+            require(it is JsonArray) { "Backup 'reminders' must be a JSON array." }
+        }
+        rootObj["focusSessions"]?.let {
+            require(it is JsonArray) { "Backup 'focusSessions' must be a JSON array." }
+        }
+
         val snapshot = json.decodeFromString<TomoBackupSnapshot>(rawJson)
         val habits = snapshot.habits.map {
+            require(it.name.isNotBlank()) { "Backup contains a habit with a blank name (id=${it.id})." }
             Habit(
                 id = it.id,
                 name = it.name,
@@ -212,7 +277,15 @@ object BackupSerializer {
                 note = it.note
             )
         }
-        return RestoredTomoSnapshot(habits, entries, reminders, sessions)
+        val summary = BackupImportSummary(
+            schemaVersion = snapshot.schemaVersion,
+            exportedAtMillis = snapshot.exportedAtMillis,
+            habitCount = habits.size,
+            entryCount = entries.size,
+            reminderCount = reminders.size,
+            focusSessionCount = sessions.size
+        )
+        return RestoredTomoSnapshot(habits, entries, reminders, sessions, summary)
     }
 
     fun importJson(rawJson: String): Triple<List<Habit>, List<HabitEntry>, List<HabitReminder>> {

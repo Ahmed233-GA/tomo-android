@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Locked App Icon #4 (Dark Slate variant): Day Clock Arc + Checkmark -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Main monochrome 3/4 clock ring extending flush over 3 & 12 o'clock tick half-widths (zero outer step) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M79.92,51.91 A26,26 0 1,1 56.09,28.08"
+        android:strokeWidth="4.6"
+        android:strokeColor="#F1F3F5"
+        android:strokeLineCap="butt" />
+
+    <!-- 4 inward cardinal ticks (12, 3, 6, 9 o'clock) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28 L54,35 M80,54 L73,54 M54,80 L54,73 M28,54 L35,54"
+        android:strokeWidth="4.2"
+        android:strokeColor="#F1F3F5"
+        android:strokeLineCap="butt" />
+
+    <!-- Open upper-right quadrant replaced by Signal Vermilion (#F26444) time-gap arc with symmetrical gaps -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M62.03,29.27 A26,26 0 0,1 78.73,45.97"
+        android:strokeWidth="4.6"
+        android:strokeColor="#F26444"
+        android:strokeLineCap="butt" />
+
+    <!-- Centered bold Signal Vermilion checkmark -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,54.5 L51.5,62 L65.5,46"
+        android:strokeWidth="5.0"
+        android:strokeColor="#F26444"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

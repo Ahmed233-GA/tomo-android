@@ -33,6 +33,9 @@ class HabitRepository(private val database: TomoDatabase) {
     fun observeAllEntries(): Flow<List<HabitEntry>> =
         entryDao.observeAllEntries().map { list -> list.map { it.toDomain() } }
 
+    fun observeEntriesInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<HabitEntry>> =
+        entryDao.observeEntriesInRange(startEpochDay, endEpochDay).map { list -> list.map { it.toDomain() } }
+
     fun observeEntriesForHabit(habitId: Long): Flow<List<HabitEntry>> =
         entryDao.observeEntriesForHabit(habitId).map { list -> list.map { it.toDomain() } }
 
@@ -105,12 +108,21 @@ class HabitRepository(private val database: TomoDatabase) {
         }
     }
 
+    /** Ensures backfilling a day earlier than createdDateEpochDay extends the habit start date cleanly. */
+    private suspend fun extendCreatedDateIfBackfilled(habit: Habit, epochDay: Long) {
+        if (epochDay < habit.createdDateEpochDay) {
+            habitDao.update(habit.copy(createdDateEpochDay = epochDay).toEntity())
+        }
+    }
+
     /** 1-tap toggle for CHECK habits. */
     suspend fun toggleCheck(habitId: Long, epochDay: Long = LocalDate.now().toEpochDay()) {
+        val habit = habitDao.getHabitById(habitId)?.toDomain() ?: return
         val current = entryDao.getEntry(habitId, epochDay)?.toDomain()
         if (current?.status == EntryStatus.DONE) {
             entryDao.deleteEntry(habitId, epochDay)
         } else {
+            extendCreatedDateIfBackfilled(habit, epochDay)
             entryDao.upsert(
                 HabitEntry(
                     habitId = habitId,
@@ -123,20 +135,33 @@ class HabitRepository(private val database: TomoDatabase) {
         }
     }
 
-    /** Stepper +1 / -1 for COUNTER habits (auto-completes when target is reached). */
+    /**
+     * Stepper +1 / -1 for COUNTER habits (auto-completes when target is reached).
+     * Guards against accidental over-target increments when [allowOverTarget] is false, and caps
+     * runaway increments cleanly at a safe upper bound.
+     */
     suspend fun adjustCounter(
         habitId: Long,
         delta: Double,
-        epochDay: Long = LocalDate.now().toEpochDay()
+        epochDay: Long = LocalDate.now().toEpochDay(),
+        allowOverTarget: Boolean = true
     ): HabitEntry? {
         val habit = habitDao.getHabitById(habitId)?.toDomain() ?: return null
         val current = entryDao.getEntry(habitId, epochDay)?.toDomain()
-        val nextVal = ((current?.value ?: 0.0) + delta).coerceAtLeast(0.0)
+        val currentVal = current?.value ?: 0.0
+        val target = habit.targetValue.coerceAtLeast(1.0)
+        val maxBound = if (allowOverTarget) (target * 10.0).coerceAtLeast(100.0) else target
+
+        if (!allowOverTarget && delta > 0.0 && currentVal >= target) {
+            return current
+        }
+
+        val nextVal = (currentVal + delta).coerceIn(0.0, maxBound)
         if (nextVal <= 0.0) {
             entryDao.deleteEntry(habitId, epochDay)
             return null
         }
-        val target = habit.targetValue.coerceAtLeast(1.0)
+        extendCreatedDateIfBackfilled(habit, epochDay)
         val status = if (nextVal >= target) EntryStatus.DONE else EntryStatus.PARTIAL
         val updated = HabitEntry(
             habitId = habitId,
@@ -149,24 +174,34 @@ class HabitRepository(private val database: TomoDatabase) {
         return updated
     }
 
-    /** Logs a MANUAL_NOTE or numeric value entry (also used by Mode 1 RemoteInput, Mode 2 Sheet, and Mode 3 Focus Card). */
+    /**
+     * Logs a MANUAL_NOTE or numeric value entry (also used by Mode 1 RemoteInput & Mode 2 Sheet).
+     * Passing a non-null blank [note] (`""`) explicitly clears any previously saved note;
+     * passing `note = null` preserves an existing note when quick-logging without editing text.
+     */
     suspend fun logManualEntry(
         habitId: Long,
         value: Double? = null,
-        note: String = "",
+        note: String? = null,
         markDone: Boolean = true,
         epochDay: Long = LocalDate.now().toEpochDay()
     ): HabitEntry? {
         val habit = habitDao.getHabitById(habitId)?.toDomain() ?: return null
         val current = entryDao.getEntry(habitId, epochDay)?.toDomain()
-        val resolvedValue = value ?: current?.value ?: if (markDone) habit.targetValue.coerceAtLeast(1.0) else 0.0
-        val resolvedNote = note.trim().ifBlank { current?.note.orEmpty() }
+        val target = habit.targetValue.coerceAtLeast(1.0)
+        val resolvedValue = (value ?: current?.value ?: if (markDone) target else 0.0).coerceAtLeast(0.0)
+        val resolvedNote = if (note == null) {
+            current?.note.orEmpty()
+        } else {
+            note.trim()
+        }
         val status = when {
             markDone -> EntryStatus.DONE
-            habit.logType == HabitLogType.COUNTER && resolvedValue >= habit.targetValue.coerceAtLeast(1.0) -> EntryStatus.DONE
+            habit.logType == HabitLogType.COUNTER && resolvedValue >= target -> EntryStatus.DONE
             resolvedValue > 0.0 || resolvedNote.isNotBlank() -> EntryStatus.PARTIAL
             else -> EntryStatus.MISSED
         }
+        extendCreatedDateIfBackfilled(habit, epochDay)
         val entry = HabitEntry(
             habitId = habitId,
             epochDay = epochDay,
@@ -180,7 +215,9 @@ class HabitRepository(private val database: TomoDatabase) {
 
     /** Forgiving Skip (Rest Day): preserves EWMA strength & rhythm. */
     suspend fun markSkipped(habitId: Long, epochDay: Long = LocalDate.now().toEpochDay()) {
+        val habit = habitDao.getHabitById(habitId)?.toDomain() ?: return
         val current = entryDao.getEntry(habitId, epochDay)?.toDomain()
+        extendCreatedDateIfBackfilled(habit, epochDay)
         entryDao.upsert(
             HabitEntry(
                 habitId = habitId,

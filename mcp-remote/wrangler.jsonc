@@ -17,11 +17,37 @@
     }
   },
   "vars": {
-    // Public Supabase project URL & publishable anon key (same as Tomo Android app).
+    // Configure your own BYO-Supabase project URL & publishable key before deploying:
+    //   wrangler secret put TOMO_OAUTH_SECRET
     // Row Level Security protects every user's data using their own Supabase JWT.
-    "TOMO_SUPABASE_URL": "https://uhnqtcfxinvgdgdhiioo.supabase.co",
-    "TOMO_SUPABASE_ANON_KEY": "sb_publishable_mQK1Ji3zNyb1Xzw_ja81qw_31ogf4j4"
-  }
+    "TOMO_SUPABASE_URL": "https://YOUR-PROJECT.supabase.co",
+    "TOMO_SUPABASE_ANON_KEY": "sb_publishable_YOUR_KEY"
+  },
+  // Cloudflare KV Namespace for single-use OAuth codes (jti) and server-side rotated
+  // Supabase refresh tokens (keeps sbRefresh out of tomo_at_* access tokens):
+  "kv_namespaces": [
+    {
+      "binding": "TOMO_OAUTH_KV",
+      "id": "6ba874cac1834af5a19732f4b72b6913"
+    }
+  ]
+  //
+  // Recommended Cloudflare Rate Limiting (enable in Cloudflare Dashboard WAF or Workers ratelimits):
+  //   - POST /register:  10 requests / 10 min per IP
+  //   - POST /authorize: 10 requests / 15 min per IP
+  //   - POST /token:     30 requests / 15 min per IP
+  //   - POST /mcp:       120 requests / 1 min per IP
+  // "unsafe": {
+  //   "bindings": [
+  //     {
+  //       "name": "TOMO_RATE_LIMITER",
+  //       "type": "ratelimit",
+  //       "namespace_id": "1001",
+  //       "simple": { "limit": 60, "period": 60 }
+  //     }
+  //   ]
+  // }
+  //
   // Required Cloudflare Secret (never commit):
   //   TOMO_OAUTH_SECRET — 32+ random bytes (base64/hex) used to AES-256-GCM encrypt OAuth codes & tokens.
 }

@@ -3,19 +3,45 @@ package com.tomo.habits.core.domain
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
 object ScheduleEvaluator {
 
+    /**
+     * Advances a habit's effective creation date backward when the user backfills an older day,
+     * ensuring schedules, heatmaps, and EWMA reflect the backfilled date immediately.
+     */
+    fun withBackfilledCreatedDate(habit: Habit, epochDay: Long): Habit {
+        return if (epochDay < habit.createdDateEpochDay) {
+            habit.copy(createdDateEpochDay = epochDay)
+        } else {
+            habit
+        }
+    }
+
+    fun effectiveCreatedEpochDay(habit: Habit, entriesByDay: Map<Long, HabitEntry>): Long {
+        val earliestEntry = entriesByDay.keys.minOrNull()
+        return if (earliestEntry != null) {
+            minOf(habit.createdDateEpochDay, earliestEntry)
+        } else {
+            habit.createdDateEpochDay
+        }
+    }
+
     fun isDueOn(habit: Habit, date: LocalDate): Boolean {
+        return isDueOn(habit, date, habit.createdDateEpochDay)
+    }
+
+    fun isDueOn(habit: Habit, date: LocalDate, effectiveCreatedEpochDay: Long): Boolean {
         val epochDay = date.toEpochDay()
-        if (epochDay < habit.createdDateEpochDay) return false
+        if (epochDay < effectiveCreatedEpochDay) return false
         return when (habit.scheduleType) {
             ScheduleType.DAILY -> true
             ScheduleType.SPECIFIC_DAYS -> DayOfWeekMask.contains(habit.daysOfWeekMask, date.dayOfWeek)
             ScheduleType.TIMES_PER_WEEK -> true
             ScheduleType.EVERY_N_DAYS -> {
                 val interval = habit.intervalDays.coerceAtLeast(2)
-                val diff = epochDay - habit.createdDateEpochDay
+                val diff = epochDay - effectiveCreatedEpochDay
                 diff >= 0 && (diff % interval == 0L)
             }
         }
@@ -54,9 +80,13 @@ object ScheduleEvaluator {
         return done to target
     }
 
+    /**
+     * Evaluates whether [entry] satisfies [habit] on [date].
+     * Allows backfilled entries logged before [Habit.createdDateEpochDay] to count immediately.
+     */
     fun isDaySatisfied(habit: Habit, entry: HabitEntry?, date: LocalDate): Boolean {
-        if (date.toEpochDay() < habit.createdDateEpochDay) return false
         if (entry == null) return false
+        if (entry.status == EntryStatus.SKIPPED || entry.status == EntryStatus.MISSED) return false
         return when (habit.logType) {
             HabitLogType.CHECK -> entry.status == EntryStatus.DONE
             HabitLogType.COUNTER -> {
@@ -70,9 +100,9 @@ object ScheduleEvaluator {
         }
     }
 
-    fun scheduleSummary(habit: Habit): String = when (habit.scheduleType) {
+    fun scheduleSummary(habit: Habit, locale: Locale = Locale.getDefault()): String = when (habit.scheduleType) {
         ScheduleType.DAILY -> "Daily"
-        ScheduleType.SPECIFIC_DAYS -> DayOfWeekMask.shortLabels(habit.daysOfWeekMask)
+        ScheduleType.SPECIFIC_DAYS -> DayOfWeekMask.shortLabels(habit.daysOfWeekMask, locale)
         ScheduleType.TIMES_PER_WEEK -> "${habit.timesPerWeek.coerceIn(1, 7)}x / week"
         ScheduleType.EVERY_N_DAYS -> "Every ${habit.intervalDays.coerceAtLeast(2)} days"
     }

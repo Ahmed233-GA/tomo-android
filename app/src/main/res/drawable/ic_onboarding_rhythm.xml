@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Object-centric Swiss ink-line illustration: Desk clock & daily rhythm arc (transparent, light/dark adaptive) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="180dp"
+    android:viewportWidth="240"
+    android:viewportHeight="180">
+
+    <!-- Subtle recessed circular dial plate -->
+    <path
+        android:fillColor="@color/widget_recessed"
+        android:pathData="M120,24 A66,66 0 1,0 120,156 A66,66 0 1,0 120,24 Z" />
+
+    <!-- 3/4 precision monochrome clock ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M174,90 A54,54 0 1,1 120,36"
+        android:strokeColor="@color/widget_ink_primary"
+        android:strokeLineCap="butt"
+        android:strokeWidth="3.2" />
+
+    <!-- Open upper-right quadrant Vermilion rhythm arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M130,37 A54,54 0 0,1 173,80"
+        android:strokeColor="@color/widget_accent"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.2" />
+
+    <!-- Cardinal precision ticks -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M120,36 L120,45 M174,90 L165,90 M120,144 L120,135 M66,90 L75,90"
+        android:strokeColor="@color/widget_ink_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+
+    <!-- Minor 30-degree dial ticks -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M93,43.2 L95.5,47.5 M73.2,63 L77.5,65.5 M73.2,117 L77.5,114.5 M93,136.8 L95.5,132.5 M147,136.8 L144.5,132.5 M166.8,117 L162.5,114.5"
+        android:strokeColor="@color/widget_ink_muted"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+
+    <!-- Bold centered checkmark detent -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M101,91 L114,104 L141,75"
+        android:strokeColor="@color/widget_accent"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.4" />
+
+    <!-- Left & right minimalist rhythm dots -->
+    <path
+        android:fillColor="@color/widget_ink_muted"
+        android:pathData="M34,88 A3,3 0 1,0 34,94 A3,3 0 1,0 34,88 Z M46,88 A3,3 0 1,0 46,94 A3,3 0 1,0 46,88 Z M194,88 A3,3 0 1,0 194,94 A3,3 0 1,0 194,88 Z" />
+    <path
+        android:fillColor="@color/widget_accent"
+        android:pathData="M206,88 A3,3 0 1,0 206,94 A3,3 0 1,0 206,88 Z" />
+</vector>

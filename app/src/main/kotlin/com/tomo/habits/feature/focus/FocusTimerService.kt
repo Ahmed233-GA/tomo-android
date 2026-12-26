@@ -1,8 +1,10 @@
 package com.tomo.habits.feature.focus
 
+import android.app.AlarmManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -26,6 +28,7 @@ import com.tomo.habits.core.domain.FocusPhase
 import com.tomo.habits.core.domain.FocusSession
 import com.tomo.habits.feature.reminders.NotificationChannels
 import com.tomo.habits.feature.reminders.NotificationHealthChecker
+import com.tomo.habits.feature.reminders.ReminderOverlayActivity
 import com.tomo.habits.widget.refreshTomoWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +41,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+
+/**
+ * AlarmManager BroadcastReceiver that fires when a Focus/Break countdown finishes during Doze
+ * or after process death, ensuring completion is never missed.
+ */
+class FocusCompletionAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != FocusTimerService.ACTION_COMPLETION_ALARM) return
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                withTimeoutOrNull(7_000L) {
+                    FocusTimerService.reconcileCompletionDirect(context.applicationContext)
+                }
+            } catch (t: Throwable) {
+                Log.w("FocusCompletionAlarm", "Failed reconciling focus completion", t)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
 
 class FocusTimerService : Service() {
 
@@ -61,7 +87,12 @@ class FocusTimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val startedAsForeground = intent?.getBooleanExtra(EXTRA_STARTED_FOREGROUND, false) == true || intent == null
         if (startedAsForeground) {
-            promoteForegroundSync(placeholderStateFromIntent(intent))
+            val promoted = promoteForegroundSync(placeholderStateFromIntent(intent))
+            if (!promoted) {
+                // Prevent ForegroundServiceDidNotStartInTimeException when FGS start is disallowed
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
 
         serviceScope.launch {
@@ -76,6 +107,7 @@ class FocusTimerService : Service() {
                     ACTION_DISCARD -> handleDiscardLocked()
                     ACTION_SKIP_BREAK -> handleSkipBreakLocked()
                     ACTION_ADD_BREAK_MINUTES -> handleAddBreakMinutesLocked(intent)
+                    ACTION_CHECK_COMPLETION -> handleStickyRestartLocked()
                     else -> {
                         val current = withContext(Dispatchers.IO) { settingsRepository.getActiveFocusStateOnce() }
                         if (!current.isActive) {
@@ -98,18 +130,24 @@ class FocusTimerService : Service() {
     private suspend fun handleStickyRestartLocked() {
         val current = withContext(Dispatchers.IO) { settingsRepository.getActiveFocusStateOnce() }
         if (!current.isActive) {
+            cancelCompletionAlarm(applicationContext)
             stopForegroundAndSelf()
             return
         }
         if (current.isRunning) {
             val isCountdown = current.mode == FocusMode.POMODORO || current.phase != FocusPhase.WORK
-            if (isCountdown && current.currentRemainingSeconds(SystemClock.elapsedRealtime()) <= 0) {
+            val remainingSec = current.currentRemainingSeconds(SystemClock.elapsedRealtime())
+            if (isCountdown && remainingSec <= 0) {
                 handleBlockCompletedLocked(current)
             } else {
                 promoteForegroundSync(current)
+                if (isCountdown) {
+                    scheduleCompletionAlarm(applicationContext, remainingSec * 1000L)
+                }
                 startCompletionWatcher(current)
             }
         } else {
+            cancelCompletionAlarm(applicationContext)
             promoteForegroundSync(current)
         }
     }
@@ -120,7 +158,8 @@ class FocusTimerService : Service() {
 
         val rawHabitId = intent.getLongExtra(EXTRA_HABIT_ID, -1L)
         val habitId = rawHabitId.takeIf { it > 0L }
-        val habitName = intent.getStringExtra(EXTRA_HABIT_NAME)?.takeIf { it.isNotBlank() } ?: "Deep Focus"
+        val habitName = intent.getStringExtra(EXTRA_HABIT_NAME)?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.focus_deep_default)
         val mode = intent.getStringExtra(EXTRA_MODE)
             ?.let { runCatching { FocusMode.valueOf(it) }.getOrNull() }
             ?: FocusMode.POMODORO
@@ -152,6 +191,12 @@ class FocusTimerService : Service() {
             runCatching { refreshTomoWidgets(applicationContext) }
         }
 
+        if (mode == FocusMode.POMODORO) {
+            scheduleCompletionAlarm(applicationContext, next.targetDurationSeconds * 1000L)
+        } else {
+            cancelCompletionAlarm(applicationContext)
+        }
+
         promoteForegroundSync(next)
         startCompletionWatcher(next)
     }
@@ -173,7 +218,8 @@ class FocusTimerService : Service() {
             phase = if (isLong) FocusPhase.LONG_BREAK else FocusPhase.SHORT_BREAK,
             targetDurationSeconds = minutes * 60,
             segmentStartElapsedMs = SystemClock.elapsedRealtime(),
-            accumulatedSeconds = 0
+            accumulatedSeconds = 0,
+            sessionStartedWallMs = System.currentTimeMillis()
         )
 
         withContext(Dispatchers.IO) {
@@ -181,12 +227,14 @@ class FocusTimerService : Service() {
             runCatching { refreshTomoWidgets(applicationContext) }
         }
 
+        scheduleCompletionAlarm(applicationContext, next.targetDurationSeconds * 1000L)
         promoteForegroundSync(next)
         startCompletionWatcher(next)
     }
 
     private suspend fun handlePauseLocked() {
         completionJob?.cancel()
+        cancelCompletionAlarm(applicationContext)
         val current = withContext(Dispatchers.IO) { settingsRepository.getActiveFocusStateOnce() }
         if (!current.isActive) {
             stopForegroundAndSelf()
@@ -213,6 +261,11 @@ class FocusTimerService : Service() {
         }
         if (current.isRunning) {
             promoteForegroundSync(current)
+            val isCountdown = current.mode == FocusMode.POMODORO || current.phase != FocusPhase.WORK
+            if (isCountdown) {
+                val remMs = current.currentRemainingSeconds(SystemClock.elapsedRealtime()) * 1000L
+                scheduleCompletionAlarm(applicationContext, remMs)
+            }
             startCompletionWatcher(current)
             return
         }
@@ -230,12 +283,18 @@ class FocusTimerService : Service() {
             settingsRepository.saveActiveFocusState(resumed)
             runCatching { refreshTomoWidgets(applicationContext) }
         }
+        val isCountdown = resumed.mode == FocusMode.POMODORO || resumed.phase != FocusPhase.WORK
+        if (isCountdown) {
+            val remMs = resumed.currentRemainingSeconds(SystemClock.elapsedRealtime()) * 1000L
+            scheduleCompletionAlarm(applicationContext, remMs)
+        }
         promoteForegroundSync(resumed)
         startCompletionWatcher(resumed)
     }
 
     private suspend fun handleFinishEarlyLocked(intent: Intent) {
         completionJob?.cancel()
+        cancelCompletionAlarm(applicationContext)
         val saveSession = intent.getBooleanExtra(EXTRA_SAVE_SESSION, true)
         val note = intent.getStringExtra(EXTRA_NOTE).orEmpty().trim()
         val current = withContext(Dispatchers.IO) { settingsRepository.getActiveFocusStateOnce() }
@@ -259,7 +318,7 @@ class FocusTimerService : Service() {
                         endTimeMillis = endWall,
                         durationMinutes = durationMin,
                         autoLoggedHabit = current.habitId != null,
-                        note = note.ifBlank { "Focus session (${durationMin}m)" }
+                        note = note.ifBlank { "Focus session (${FocusStatsCalculator.formatDurationSummary(durationMin)})" }
                     )
                 )
             }
@@ -272,6 +331,7 @@ class FocusTimerService : Service() {
 
     private suspend fun handleDiscardLocked() {
         completionJob?.cancel()
+        cancelCompletionAlarm(applicationContext)
         withContext(Dispatchers.IO) {
             settingsRepository.clearActiveFocusState()
             runCatching { refreshTomoWidgets(applicationContext) }
@@ -282,6 +342,7 @@ class FocusTimerService : Service() {
 
     private suspend fun handleSkipBreakLocked() {
         completionJob?.cancel()
+        cancelCompletionAlarm(applicationContext)
         val current = withContext(Dispatchers.IO) { settingsRepository.getActiveFocusStateOnce() }
         val nextRounds = if (current.completedRounds >= 4) 0 else current.completedRounds
         val cleared = ActiveFocusState(
@@ -321,6 +382,8 @@ class FocusTimerService : Service() {
         }
         promoteForegroundSync(updated)
         if (updated.isRunning) {
+            val remMs = updated.currentRemainingSeconds(SystemClock.elapsedRealtime()) * 1000L
+            scheduleCompletionAlarm(applicationContext, remMs)
             startCompletionWatcher(updated)
         }
     }
@@ -358,116 +421,37 @@ class FocusTimerService : Service() {
     }
 
     private suspend fun handleBlockCompletedLocked(state: ActiveFocusState) {
-        val settings = withContext(Dispatchers.IO) { settingsRepository.getSettingsOnce() }
-
-        if (state.phase == FocusPhase.WORK) {
-            val durationMin = (state.targetDurationSeconds / 60.0).roundToInt().coerceAtLeast(1)
-            val endWall = System.currentTimeMillis()
-            val startWall = if (state.sessionStartedWallMs > 0L) {
-                state.sessionStartedWallMs
-            } else {
-                endWall - state.targetDurationSeconds * 1000L
-            }
-
-            withContext(Dispatchers.IO) {
-                habitRepository.recordFocusSession(
-                    FocusSession(
-                        habitId = state.habitId,
-                        habitName = state.habitName,
-                        mode = state.mode,
-                        startTimeMillis = startWall,
-                        endTimeMillis = endWall,
-                        durationMinutes = durationMin,
-                        autoLoggedHabit = state.habitId != null,
-                        note = "Focus session (${durationMin}m)"
-                    )
-                )
-            }
-
-            val nextCompletedRounds = state.completedRounds + 1
-            val isLongBreak = nextCompletedRounds % 4 == 0
-            val nextBreakPhase = if (isLongBreak) FocusPhase.LONG_BREAK else FocusPhase.SHORT_BREAK
-            val breakMinutes = if (isLongBreak) settings.focusLongBreakMinutes else settings.focusShortBreakMinutes
-
-            val nextState = ActiveFocusState(
-                isActive = true,
-                isRunning = false,
-                phase = nextBreakPhase,
-                mode = state.mode,
-                habitId = state.habitId,
-                habitName = state.habitName,
-                targetDurationSeconds = breakMinutes * 60,
-                segmentStartElapsedMs = 0L,
-                accumulatedSeconds = 0,
-                completedRounds = nextCompletedRounds,
-                sessionStartedWallMs = 0L
-            )
-
-            withContext(Dispatchers.IO) {
-                settingsRepository.saveActiveFocusState(nextState)
-                runCatching { refreshTomoWidgets(applicationContext) }
-            }
-
-            stopForegroundAndSelf()
-            postWorkCompleteNotification(
-                state = nextState,
-                completedMinutes = durationMin,
-                breakMinutes = breakMinutes,
-                isLongBreak = isLongBreak,
-                soundId = settings.notificationSoundId,
-                hapticsEnabled = settings.hapticsEnabled
-            )
-        } else {
-            val nextRounds = if (state.completedRounds >= 4) 0 else state.completedRounds
-            val nextState = ActiveFocusState(
-                isActive = false,
-                isRunning = false,
-                phase = FocusPhase.WORK,
-                mode = state.mode,
-                habitId = state.habitId,
-                habitName = state.habitName,
-                targetDurationSeconds = 25 * 60,
-                segmentStartElapsedMs = 0L,
-                accumulatedSeconds = 0,
-                completedRounds = nextRounds,
-                sessionStartedWallMs = 0L
-            )
-
-            withContext(Dispatchers.IO) {
-                settingsRepository.saveActiveFocusState(nextState)
-                runCatching { refreshTomoWidgets(applicationContext) }
-            }
-
-            stopForegroundAndSelf()
-            postBreakCompleteNotification(
-                habitId = state.habitId,
-                habitName = state.habitName,
-                soundId = settings.notificationSoundId,
-                hapticsEnabled = settings.hapticsEnabled
-            )
-        }
+        cancelCompletionAlarm(applicationContext)
+        completeFocusBlock(applicationContext, state, settingsRepository, habitRepository)
+        stopForegroundAndSelf()
     }
 
-    private fun promoteForegroundSync(state: ActiveFocusState) {
+    /**
+     * Returns true if startForeground succeeded (or fallback notification posted safely on older APIs),
+     * returns false on ForegroundServiceStartNotAllowedException so caller stops service immediately.
+     */
+    private fun promoteForegroundSync(state: ActiveFocusState): Boolean {
         val notification = buildOngoingNotification(state)
-        try {
+        return try {
             val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             } else {
                 0
             }
             ServiceCompat.startForeground(this, ONGOING_NOTIFICATION_ID, notification, fgsType)
+            true
         } catch (t: Throwable) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t is ForegroundServiceStartNotAllowedException) {
-                Log.w(TAG, "ForegroundServiceStartNotAllowedException; persisting state cleanly: ${t.message}")
+                Log.w(TAG, "ForegroundServiceStartNotAllowedException; stopping service cleanly: ${t.message}")
             } else {
-                Log.w(TAG, "startForeground fallback (${t.javaClass.simpleName}): ${t.message}")
+                Log.w(TAG, "startForeground failed (${t.javaClass.simpleName}): ${t.message}")
             }
             if (NotificationHealthChecker.isPostNotificationsGranted(this)) {
                 runCatching {
                     NotificationManagerCompat.from(this).notify(ONGOING_NOTIFICATION_ID, notification)
                 }
             }
+            false
         }
     }
 
@@ -495,12 +479,12 @@ class FocusTimerService : Service() {
 
         val title = when (state.phase) {
             FocusPhase.WORK -> if (state.mode == FocusMode.POMODORO) {
-                "${state.habitName} · Round ${(state.completedRounds % 4) + 1}/4"
+                "${state.habitName} · ${getString(R.string.focus_round_label, (state.completedRounds % 4) + 1)}"
             } else {
-                "${state.habitName} · Stopwatch"
+                "${state.habitName} · ${getString(R.string.focus_mode_stopwatch)}"
             }
-            FocusPhase.SHORT_BREAK -> "Short Break · ${state.habitName}"
-            FocusPhase.LONG_BREAK -> "Long Break · ${state.habitName}"
+            FocusPhase.SHORT_BREAK -> "${getString(R.string.focus_phase_short_break)} · ${state.habitName}"
+            FocusPhase.LONG_BREAK -> "${getString(R.string.focus_phase_long_break)} · ${state.habitName}"
         }
 
         val builder = NotificationCompat.Builder(this, channelId)
@@ -511,7 +495,7 @@ class FocusTimerService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(openWorkspacePendingIntent(state.habitId))
+            .setContentIntent(openWorkspacePendingIntent(this, state.habitId))
 
         if (state.isRunning) {
             val whenMillis = if (isCountdown) {
@@ -520,8 +504,12 @@ class FocusTimerService : Service() {
                 System.currentTimeMillis() - elapsedMs
             }
             val runningText = when (state.phase) {
-                FocusPhase.WORK -> if (state.habitId != null) "Focus running · Auto-logs on completion" else "Focus running"
-                FocusPhase.SHORT_BREAK, FocusPhase.LONG_BREAK -> "Rest & reset"
+                FocusPhase.WORK -> if (state.habitId != null) {
+                    getString(R.string.focus_notif_running_autolog)
+                } else {
+                    getString(R.string.focus_notif_running)
+                }
+                FocusPhase.SHORT_BREAK, FocusPhase.LONG_BREAK -> getString(R.string.focus_rest_reset)
             }
             builder
                 .setContentText(runningText)
@@ -531,8 +519,9 @@ class FocusTimerService : Service() {
                 .setChronometerCountDown(isCountdown)
                 .addAction(
                     0,
-                    "Pause",
+                    getString(R.string.focus_pause),
                     serviceActionPendingIntent(
+                        this,
                         reqCode = REQ_PAUSE,
                         intent = Intent(this, FocusTimerService::class.java).apply {
                             action = ACTION_PAUSE
@@ -547,13 +536,14 @@ class FocusTimerService : Service() {
                 state.currentElapsedSeconds(nowElapsed)
             }
             builder
-                .setContentText("Paused · ${formatMmSs(displaySeconds)}")
+                .setContentText(getString(R.string.focus_notif_paused, formatMmSs(displaySeconds)))
                 .setShowWhen(false)
                 .setUsesChronometer(false)
                 .addAction(
                     0,
-                    "Resume",
+                    getString(R.string.focus_resume),
                     serviceActionPendingIntent(
+                        this,
                         reqCode = REQ_RESUME,
                         intent = Intent(this, FocusTimerService::class.java).apply {
                             action = ACTION_RESUME
@@ -563,7 +553,11 @@ class FocusTimerService : Service() {
                 )
         }
 
-        val endActionLabel = if (state.phase == FocusPhase.WORK) "Finish" else "Skip Break"
+        val endActionLabel = if (state.phase == FocusPhase.WORK) {
+            getString(R.string.focus_finish_save)
+        } else {
+            getString(R.string.focus_skip_break)
+        }
         val endActionIntent = Intent(this, FocusTimerService::class.java).apply {
             action = if (state.phase == FocusPhase.WORK) ACTION_FINISH_EARLY else ACTION_SKIP_BREAK
             putExtra(EXTRA_SAVE_SESSION, true)
@@ -572,87 +566,10 @@ class FocusTimerService : Service() {
         builder.addAction(
             0,
             endActionLabel,
-            serviceActionPendingIntent(reqCode = REQ_FINISH, intent = endActionIntent)
+            serviceActionPendingIntent(this, reqCode = REQ_FINISH, intent = endActionIntent)
         )
 
         return builder.build()
-    }
-
-    private fun postWorkCompleteNotification(
-        state: ActiveFocusState,
-        completedMinutes: Int,
-        breakMinutes: Int,
-        isLongBreak: Boolean,
-        soundId: String,
-        hapticsEnabled: Boolean
-    ) {
-        if (!NotificationHealthChecker.isPostNotificationsGranted(this)) return
-        val channelId = NotificationChannels.ensureFocusCompleteChannel(this, soundId, hapticsEnabled)
-        val roundNum = ((state.completedRounds - 1).coerceAtLeast(0) % 4) + 1
-        val breakLabel = if (isLongBreak) "Long Break" else "Short Break"
-        val body = buildString {
-            append(state.habitName)
-            append(" · Round ")
-            append(roundNum)
-            append("/4")
-            if (state.habitId != null) append(" · Logged")
-        }
-
-        val startBreakIntent = Intent(this, FocusTimerService::class.java).apply {
-            action = ACTION_START_BREAK
-            putExtra(EXTRA_IS_LONG_BREAK, isLongBreak)
-            putExtra(EXTRA_MINUTES, breakMinutes)
-            putExtra(EXTRA_STARTED_FOREGROUND, true)
-        }
-        val skipBreakIntent = Intent(this, FocusTimerService::class.java).apply {
-            action = ACTION_SKIP_BREAK
-            putExtra(EXTRA_STARTED_FOREGROUND, true)
-        }
-
-        val notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.drawable.ic_stat_tomo)
-            .setContentTitle("Focus complete · ${completedMinutes}m")
-            .setContentText(body)
-            .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(openWorkspacePendingIntent(state.habitId))
-            .addAction(
-                0,
-                "Start ${breakMinutes}m $breakLabel",
-                serviceActionPendingIntent(REQ_START_BREAK, startBreakIntent)
-            )
-            .addAction(
-                0,
-                "Skip",
-                serviceActionPendingIntent(REQ_SKIP_BREAK, skipBreakIntent)
-            )
-            .build()
-
-        runCatching {
-            NotificationManagerCompat.from(this).notify(COMPLETE_NOTIFICATION_ID, notification)
-        }
-    }
-
-    private fun postBreakCompleteNotification(
-        habitId: Long?,
-        habitName: String,
-        soundId: String,
-        hapticsEnabled: Boolean
-    ) {
-        if (!NotificationHealthChecker.isPostNotificationsGranted(this)) return
-        val channelId = NotificationChannels.ensureFocusCompleteChannel(this, soundId, hapticsEnabled)
-        val notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.drawable.ic_stat_tomo)
-            .setContentTitle("Break complete")
-            .setContentText("Ready for your next focus block · $habitName")
-            .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(openWorkspacePendingIntent(habitId))
-            .build()
-
-        runCatching {
-            NotificationManagerCompat.from(this).notify(COMPLETE_NOTIFICATION_ID, notification)
-        }
     }
 
     private fun cancelCompletionNotification() {
@@ -661,31 +578,11 @@ class FocusTimerService : Service() {
         }
     }
 
-    private fun openWorkspacePendingIntent(habitId: Long?): PendingIntent {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_OPEN_FOCUS_WORKSPACE, true)
-            if (habitId != null && habitId > 0L) {
-                putExtra(EXTRA_HABIT_ID, habitId)
-            }
-        }
-        return PendingIntent.getActivity(
-            this,
-            REQ_OPEN_WORKSPACE,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
-
-    private fun serviceActionPendingIntent(reqCode: Int, intent: Intent): PendingIntent {
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getForegroundService(this, reqCode, intent, flags)
-    }
-
     private fun placeholderStateFromIntent(intent: Intent?): ActiveFocusState {
         if (intent == null) return ActiveFocusState(isActive = true, isRunning = false)
         val rawHabitId = intent.getLongExtra(EXTRA_HABIT_ID, -1L).takeIf { it > 0L }
-        val habitName = intent.getStringExtra(EXTRA_HABIT_NAME)?.takeIf { it.isNotBlank() } ?: "Deep Focus"
+        val habitName = intent.getStringExtra(EXTRA_HABIT_NAME)?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.focus_deep_default)
         val mode = intent.getStringExtra(EXTRA_MODE)
             ?.let { runCatching { FocusMode.valueOf(it) }.getOrNull() }
             ?: FocusMode.POMODORO
@@ -716,6 +613,7 @@ class FocusTimerService : Service() {
         const val ONGOING_NOTIFICATION_ID = 4201
         const val COMPLETE_NOTIFICATION_ID = 4202
         const val EXTRA_OPEN_FOCUS_WORKSPACE = "extra_open_quick_focus"
+        const val ACTION_COMPLETION_ALARM = "com.tomo.habits.focus.ACTION_COMPLETION_ALARM"
 
         private const val ACTION_START_WORK = "com.tomo.habits.focus.ACTION_START_WORK"
         private const val ACTION_START_BREAK = "com.tomo.habits.focus.ACTION_START_BREAK"
@@ -725,6 +623,7 @@ class FocusTimerService : Service() {
         private const val ACTION_DISCARD = "com.tomo.habits.focus.ACTION_DISCARD"
         private const val ACTION_SKIP_BREAK = "com.tomo.habits.focus.ACTION_SKIP_BREAK"
         private const val ACTION_ADD_BREAK_MINUTES = "com.tomo.habits.focus.ACTION_ADD_BREAK_MINUTES"
+        private const val ACTION_CHECK_COMPLETION = "com.tomo.habits.focus.ACTION_CHECK_COMPLETION"
 
         private const val EXTRA_HABIT_ID = "extra_focus_habit_id"
         private const val EXTRA_HABIT_NAME = "extra_focus_habit_name"
@@ -741,8 +640,274 @@ class FocusTimerService : Service() {
         private const val REQ_FINISH = 4213
         private const val REQ_START_BREAK = 4214
         private const val REQ_SKIP_BREAK = 4215
+        private const val REQ_COMPLETION_ALARM = 4216
 
         private val fallbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        fun scheduleCompletionAlarm(context: Context, remainingMillis: Long) {
+            val appContext = context.applicationContext
+            val manager = appContext.getSystemService(AlarmManager::class.java) ?: return
+            val triggerAt = System.currentTimeMillis() + remainingMillis.coerceAtLeast(1_000L)
+            val pi = completionAlarmPendingIntent(appContext)
+            try {
+                if (NotificationHealthChecker.canScheduleExactAlarms(appContext)) {
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                } else {
+                    manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+            } catch (_: SecurityException) {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
+        }
+
+        fun cancelCompletionAlarm(context: Context) {
+            val appContext = context.applicationContext
+            val manager = appContext.getSystemService(AlarmManager::class.java) ?: return
+            val pi = completionAlarmPendingIntent(appContext)
+            manager.cancel(pi)
+            pi.cancel()
+        }
+
+        fun triggerCompletionCheck(context: Context) {
+            fallbackScope.launch {
+                reconcileCompletionDirect(context.applicationContext)
+            }
+        }
+
+        internal suspend fun reconcileCompletionDirect(context: Context) {
+            val sRepo = settingsRepo(context)
+            val hRepo = habitRepo(context)
+            val latest = sRepo.getActiveFocusStateOnce()
+            val isCountdown = latest.mode == FocusMode.POMODORO || latest.phase != FocusPhase.WORK
+            if (latest.isActive && latest.isRunning && isCountdown &&
+                latest.currentRemainingSeconds(SystemClock.elapsedRealtime()) <= 0
+            ) {
+                cancelCompletionAlarm(context)
+                completeFocusBlock(context, latest, sRepo, hRepo)
+                runCatching { NotificationManagerCompat.from(context).cancel(ONGOING_NOTIFICATION_ID) }
+                runCatching { context.stopService(Intent(context, FocusTimerService::class.java)) }
+            }
+        }
+
+        private suspend fun completeFocusBlock(
+            context: Context,
+            state: ActiveFocusState,
+            settingsRepository: SettingsRepository,
+            habitRepository: HabitRepository
+        ) {
+            val settings = settingsRepository.getSettingsOnce()
+            if (state.phase == FocusPhase.WORK) {
+                val durationMin = (state.targetDurationSeconds / 60.0).roundToInt().coerceAtLeast(1)
+                val endWall = System.currentTimeMillis()
+                val startWall = if (state.sessionStartedWallMs > 0L) {
+                    state.sessionStartedWallMs
+                } else {
+                    endWall - state.targetDurationSeconds * 1000L
+                }
+
+                habitRepository.recordFocusSession(
+                    FocusSession(
+                        habitId = state.habitId,
+                        habitName = state.habitName,
+                        mode = state.mode,
+                        startTimeMillis = startWall,
+                        endTimeMillis = endWall,
+                        durationMinutes = durationMin,
+                        autoLoggedHabit = state.habitId != null,
+                        note = "Focus session (${FocusStatsCalculator.formatDurationSummary(durationMin)})"
+                    )
+                )
+
+                val nextCompletedRounds = state.completedRounds + 1
+                val isLongBreak = nextCompletedRounds % 4 == 0
+                val nextBreakPhase = if (isLongBreak) FocusPhase.LONG_BREAK else FocusPhase.SHORT_BREAK
+                val breakMinutes = if (isLongBreak) settings.focusLongBreakMinutes else settings.focusShortBreakMinutes
+
+                val nextState = ActiveFocusState(
+                    isActive = true,
+                    isRunning = false,
+                    phase = nextBreakPhase,
+                    mode = state.mode,
+                    habitId = state.habitId,
+                    habitName = state.habitName,
+                    targetDurationSeconds = breakMinutes * 60,
+                    segmentStartElapsedMs = 0L,
+                    accumulatedSeconds = 0,
+                    completedRounds = nextCompletedRounds,
+                    sessionStartedWallMs = 0L
+                )
+
+                settingsRepository.saveActiveFocusState(nextState)
+                runCatching { refreshTomoWidgets(context) }
+
+                postWorkCompleteNotification(
+                    context = context,
+                    state = nextState,
+                    completedMinutes = durationMin,
+                    breakMinutes = breakMinutes,
+                    isLongBreak = isLongBreak,
+                    soundId = settings.notificationSoundId,
+                    hapticsEnabled = settings.hapticsEnabled
+                )
+            } else {
+                val nextRounds = if (state.completedRounds >= 4) 0 else state.completedRounds
+                val nextState = ActiveFocusState(
+                    isActive = false,
+                    isRunning = false,
+                    phase = FocusPhase.WORK,
+                    mode = state.mode,
+                    habitId = state.habitId,
+                    habitName = state.habitName,
+                    targetDurationSeconds = 25 * 60,
+                    segmentStartElapsedMs = 0L,
+                    accumulatedSeconds = 0,
+                    completedRounds = nextRounds,
+                    sessionStartedWallMs = 0L
+                )
+                settingsRepository.saveActiveFocusState(nextState)
+                runCatching { refreshTomoWidgets(context) }
+
+                postBreakCompleteNotification(
+                    context = context,
+                    habitId = state.habitId,
+                    habitName = state.habitName,
+                    soundId = settings.notificationSoundId,
+                    hapticsEnabled = settings.hapticsEnabled
+                )
+            }
+        }
+
+        private fun postWorkCompleteNotification(
+            context: Context,
+            state: ActiveFocusState,
+            completedMinutes: Int,
+            breakMinutes: Int,
+            isLongBreak: Boolean,
+            soundId: String,
+            hapticsEnabled: Boolean
+        ) {
+            if (!NotificationHealthChecker.isPostNotificationsGranted(context)) return
+            val channelId = NotificationChannels.ensureFocusCompleteChannel(context, soundId, hapticsEnabled)
+            val roundNum = ((state.completedRounds - 1).coerceAtLeast(0) % 4) + 1
+            val breakLabel = if (isLongBreak) {
+                context.getString(R.string.focus_phase_long_break)
+            } else {
+                context.getString(R.string.focus_phase_short_break)
+            }
+            val durationStr = formatDurationLocalized(context, completedMinutes)
+            val breakStr = formatDurationLocalized(context, breakMinutes)
+            val body = buildString {
+                append(state.habitName)
+                append(" · ")
+                append(context.getString(R.string.focus_round_label, roundNum))
+                if (state.habitId != null) {
+                    append(" · ")
+                    append(context.getString(R.string.today_status_logged))
+                }
+            }
+
+            val startBreakIntent = Intent(context, FocusTimerService::class.java).apply {
+                action = ACTION_START_BREAK
+                putExtra(EXTRA_IS_LONG_BREAK, isLongBreak)
+                putExtra(EXTRA_MINUTES, breakMinutes)
+                putExtra(EXTRA_STARTED_FOREGROUND, true)
+            }
+            val skipBreakIntent = Intent(context, FocusTimerService::class.java).apply {
+                action = ACTION_SKIP_BREAK
+                putExtra(EXTRA_STARTED_FOREGROUND, true)
+            }
+
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_stat_tomo)
+                .setContentTitle(context.getString(R.string.focus_notif_complete_title, durationStr))
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setContentIntent(openWorkspacePendingIntent(context, state.habitId))
+                .addAction(
+                    0,
+                    "${context.getString(R.string.focus_start)} $breakStr $breakLabel",
+                    serviceActionPendingIntent(context, REQ_START_BREAK, startBreakIntent)
+                )
+                .addAction(
+                    0,
+                    context.getString(R.string.common_skip),
+                    serviceActionPendingIntent(context, REQ_SKIP_BREAK, skipBreakIntent)
+                )
+                .build()
+
+            runCatching {
+                NotificationManagerCompat.from(context).notify(COMPLETE_NOTIFICATION_ID, notification)
+            }
+        }
+
+        private fun postBreakCompleteNotification(
+            context: Context,
+            habitId: Long?,
+            habitName: String,
+            soundId: String,
+            hapticsEnabled: Boolean
+        ) {
+            if (!NotificationHealthChecker.isPostNotificationsGranted(context)) return
+            val channelId = NotificationChannels.ensureFocusCompleteChannel(context, soundId, hapticsEnabled)
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_stat_tomo)
+                .setContentTitle(context.getString(R.string.focus_notif_break_complete_title))
+                .setContentText(context.getString(R.string.focus_notif_break_complete_body, habitName))
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setContentIntent(openWorkspacePendingIntent(context, habitId))
+                .build()
+
+            runCatching {
+                NotificationManagerCompat.from(context).notify(COMPLETE_NOTIFICATION_ID, notification)
+            }
+        }
+
+        private fun openWorkspacePendingIntent(context: Context, habitId: Long?): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_FOCUS_WORKSPACE, true)
+                if (habitId != null && habitId > 0L) {
+                    // Aligned with MainActivity's expected extra key (EXTRA_OPEN_FOCUS_HABIT_ID)
+                    putExtra(ReminderOverlayActivity.EXTRA_OPEN_FOCUS_HABIT_ID, habitId)
+                }
+            }
+            return PendingIntent.getActivity(
+                context,
+                REQ_OPEN_WORKSPACE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun serviceActionPendingIntent(context: Context, reqCode: Int, intent: Intent): PendingIntent {
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            return PendingIntent.getForegroundService(context, reqCode, intent, flags)
+        }
+
+        private fun completionAlarmPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, FocusCompletionAlarmReceiver::class.java).apply {
+                action = ACTION_COMPLETION_ALARM
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                REQ_COMPLETION_ALARM,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        fun formatDurationLocalized(context: Context, totalMinutes: Int): String {
+            val safe = totalMinutes.coerceAtLeast(0)
+            val hours = safe / 60
+            val mins = safe % 60
+            return when {
+                hours == 0 -> context.getString(R.string.common_duration_m, mins)
+                mins == 0 -> context.getString(R.string.common_duration_h, hours)
+                else -> context.getString(R.string.common_duration_hm, hours, mins)
+            }
+        }
 
         fun startWork(
             context: Context,
@@ -752,7 +917,7 @@ class FocusTimerService : Service() {
             minutes: Int
         ) {
             val safeMinutes = minutes.coerceIn(1, 180)
-            val safeName = habitName.ifBlank { "Deep Focus" }
+            val safeName = habitName.ifBlank { context.getString(R.string.focus_deep_default) }
             val intent = Intent(context, FocusTimerService::class.java).apply {
                 action = ACTION_START_WORK
                 putExtra(EXTRA_HABIT_ID, habitId ?: -1L)
@@ -765,21 +930,23 @@ class FocusTimerService : Service() {
                 val repo = settingsRepo(context)
                 val prev = repo.getActiveFocusStateOnce()
                 val rounds = if (prev.habitId == habitId && prev.completedRounds in 1..3) prev.completedRounds else 0
-                repo.saveActiveFocusState(
-                    ActiveFocusState(
-                        isActive = true,
-                        isRunning = true,
-                        phase = FocusPhase.WORK,
-                        mode = mode,
-                        habitId = habitId,
-                        habitName = safeName,
-                        targetDurationSeconds = safeMinutes * 60,
-                        segmentStartElapsedMs = SystemClock.elapsedRealtime(),
-                        accumulatedSeconds = 0,
-                        completedRounds = rounds,
-                        sessionStartedWallMs = System.currentTimeMillis()
-                    )
+                val next = ActiveFocusState(
+                    isActive = true,
+                    isRunning = true,
+                    phase = FocusPhase.WORK,
+                    mode = mode,
+                    habitId = habitId,
+                    habitName = safeName,
+                    targetDurationSeconds = safeMinutes * 60,
+                    segmentStartElapsedMs = SystemClock.elapsedRealtime(),
+                    accumulatedSeconds = 0,
+                    completedRounds = rounds,
+                    sessionStartedWallMs = System.currentTimeMillis()
                 )
+                repo.saveActiveFocusState(next)
+                if (mode == FocusMode.POMODORO) {
+                    scheduleCompletionAlarm(context, next.targetDurationSeconds * 1000L)
+                }
             }
         }
 
@@ -794,20 +961,22 @@ class FocusTimerService : Service() {
             dispatchServiceIntent(context, intent, requiresForeground = true) {
                 val repo = settingsRepo(context)
                 val current = repo.getActiveFocusStateOnce()
-                repo.saveActiveFocusState(
-                    current.copy(
-                        isActive = true,
-                        isRunning = true,
-                        phase = if (isLong) FocusPhase.LONG_BREAK else FocusPhase.SHORT_BREAK,
-                        targetDurationSeconds = safeMinutes * 60,
-                        segmentStartElapsedMs = SystemClock.elapsedRealtime(),
-                        accumulatedSeconds = 0
-                    )
+                val next = current.copy(
+                    isActive = true,
+                    isRunning = true,
+                    phase = if (isLong) FocusPhase.LONG_BREAK else FocusPhase.SHORT_BREAK,
+                    targetDurationSeconds = safeMinutes * 60,
+                    segmentStartElapsedMs = SystemClock.elapsedRealtime(),
+                    accumulatedSeconds = 0,
+                    sessionStartedWallMs = System.currentTimeMillis()
                 )
+                repo.saveActiveFocusState(next)
+                scheduleCompletionAlarm(context, next.targetDurationSeconds * 1000L)
             }
         }
 
         fun pause(context: Context) {
+            cancelCompletionAlarm(context)
             val intent = Intent(context, FocusTimerService::class.java).apply {
                 action = ACTION_PAUSE
             }
@@ -836,17 +1005,21 @@ class FocusTimerService : Service() {
                 val repo = settingsRepo(context)
                 val current = repo.getActiveFocusStateOnce()
                 if (current.isActive && !current.isRunning) {
-                    repo.saveActiveFocusState(
-                        current.copy(
-                            isRunning = true,
-                            segmentStartElapsedMs = SystemClock.elapsedRealtime()
-                        )
+                    val resumed = current.copy(
+                        isRunning = true,
+                        segmentStartElapsedMs = SystemClock.elapsedRealtime()
                     )
+                    repo.saveActiveFocusState(resumed)
+                    val isCountdown = resumed.mode == FocusMode.POMODORO || resumed.phase != FocusPhase.WORK
+                    if (isCountdown) {
+                        scheduleCompletionAlarm(context, resumed.currentRemainingSeconds(SystemClock.elapsedRealtime()) * 1000L)
+                    }
                 }
             }
         }
 
         fun finishEarly(context: Context, saveSession: Boolean, note: String = "") {
+            cancelCompletionAlarm(context)
             val intent = Intent(context, FocusTimerService::class.java).apply {
                 action = ACTION_FINISH_EARLY
                 putExtra(EXTRA_SAVE_SESSION, saveSession)
@@ -873,7 +1046,7 @@ class FocusTimerService : Service() {
                             endTimeMillis = endWall,
                             durationMinutes = durationMin,
                             autoLoggedHabit = current.habitId != null,
-                            note = note.trim().ifBlank { "Focus session (${durationMin}m)" }
+                            note = note.trim().ifBlank { "Focus session (${FocusStatsCalculator.formatDurationSummary(durationMin)})" }
                         )
                     )
                 }
@@ -882,6 +1055,7 @@ class FocusTimerService : Service() {
         }
 
         fun discard(context: Context) {
+            cancelCompletionAlarm(context)
             val intent = Intent(context, FocusTimerService::class.java).apply {
                 action = ACTION_DISCARD
             }
@@ -891,6 +1065,7 @@ class FocusTimerService : Service() {
         }
 
         fun skipBreak(context: Context) {
+            cancelCompletionAlarm(context)
             val intent = Intent(context, FocusTimerService::class.java).apply {
                 action = ACTION_SKIP_BREAK
             }
@@ -921,11 +1096,13 @@ class FocusTimerService : Service() {
                 val repo = settingsRepo(context)
                 val current = repo.getActiveFocusStateOnce()
                 if (current.isActive && current.phase != FocusPhase.WORK) {
-                    repo.saveActiveFocusState(
-                        current.copy(
-                            targetDurationSeconds = (current.targetDurationSeconds + safeMinutes * 60).coerceAtMost(90 * 60)
-                        )
+                    val updated = current.copy(
+                        targetDurationSeconds = (current.targetDurationSeconds + safeMinutes * 60).coerceAtMost(90 * 60)
                     )
+                    repo.saveActiveFocusState(updated)
+                    if (updated.isRunning) {
+                        scheduleCompletionAlarm(context, updated.currentRemainingSeconds(SystemClock.elapsedRealtime()) * 1000L)
+                    }
                 }
             }
         }

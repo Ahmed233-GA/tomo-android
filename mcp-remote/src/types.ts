@@ -56,16 +56,51 @@ export interface BackupFocusSession {
 export interface TomoBackupSnapshot {
   schemaVersion: number;
   exportedAtMillis: number;
+  timezone?: string;
   habits: BackupHabit[];
   entries: BackupEntry[];
   reminders: BackupReminder[];
   focusSessions: BackupFocusSession[];
 }
 
+export interface OAuthKvNamespace {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
 export interface WorkerEnv {
   TOMO_SUPABASE_URL: string;
   TOMO_SUPABASE_ANON_KEY: string;
   TOMO_OAUTH_SECRET: string;
+  TOMO_OAUTH_KV?: OAuthKvNamespace;
+}
+
+export function isValidTimeZone(tz?: string): boolean {
+  if (!tz || typeof tz !== "string") return false;
+  const trimmed = tz.trim();
+  if (!trimmed || trimmed.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeTimeZone(tz?: string): string {
+  if (tz && isValidTimeZone(tz)) return tz.trim();
+  return "UTC";
+}
+
+export function resolveEffectiveTimeZone(argTz?: string, snapshotTz?: string): string {
+  if (argTz !== undefined) {
+    if (!isValidTimeZone(argTz)) {
+      throw new Error(`Invalid IANA timezone "${argTz}". Use e.g. "UTC", "Africa/Cairo", or "America/New_York".`);
+    }
+    return argTz.trim();
+  }
+  return normalizeTimeZone(snapshotTz);
 }
 
 export function emptySnapshot(): TomoBackupSnapshot {
@@ -81,6 +116,8 @@ export function emptySnapshot(): TomoBackupSnapshot {
 
 export function normalizeSnapshot(raw: unknown): TomoBackupSnapshot {
   const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const tz = typeof obj.timezone === "string" && isValidTimeZone(obj.timezone) ? obj.timezone.trim() : undefined;
+
   const habits = Array.isArray(obj.habits)
     ? obj.habits.map((h) => {
         const x = (h && typeof h === "object" ? h : {}) as Record<string, unknown>;
@@ -105,7 +142,7 @@ export function normalizeSnapshot(raw: unknown): TomoBackupSnapshot {
           personalCue: String(x.personalCue ?? ""),
           smartGapDelayEnabled: Boolean(x.smartGapDelayEnabled ?? true),
           syncToHabitsCalendar: Boolean(x.syncToHabitsCalendar ?? false),
-          createdDateEpochDay: Number(x.createdDateEpochDay ?? todayEpochDay()),
+          createdDateEpochDay: Number(x.createdDateEpochDay ?? todayEpochDay(tz)),
           sortOrder: Number(x.sortOrder ?? 0),
           isArchived: Boolean(x.isArchived ?? false)
         };
@@ -162,6 +199,7 @@ export function normalizeSnapshot(raw: unknown): TomoBackupSnapshot {
   return {
     schemaVersion: Number(obj.schemaVersion ?? 2),
     exportedAtMillis: Number(obj.exportedAtMillis ?? Date.now()),
+    ...(tz ? { timezone: tz } : {}),
     habits,
     entries,
     reminders,
@@ -169,8 +207,8 @@ export function normalizeSnapshot(raw: unknown): TomoBackupSnapshot {
   };
 }
 
-export function dateToEpochDay(dateStr?: string): number {
-  if (!dateStr) return todayEpochDay();
+export function dateToEpochDay(dateStr?: string, timeZone?: string): number {
+  if (!dateStr) return todayEpochDay(timeZone);
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
   if (!m) {
     throw new Error(`Invalid date "${dateStr}". Use YYYY-MM-DD (e.g. 2026-12-18).`);
@@ -179,10 +217,39 @@ export function dateToEpochDay(dateStr?: string): number {
   return Math.floor(utc / 86_400_000);
 }
 
-export function todayEpochDay(): number {
-  const now = new Date();
-  const utc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Math.floor(utc / 86_400_000);
+export function timestampToEpochDay(epochMs: number, timeZone?: string): number {
+  const tz = normalizeTimeZone(timeZone);
+  const date = new Date(epochMs);
+  if (tz === "UTC") {
+    return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86_400_000);
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+  const year = Number(parts.find((p) => p.type === "year")?.value ?? date.getUTCFullYear());
+  const month = Number(parts.find((p) => p.type === "month")?.value ?? date.getUTCMonth() + 1);
+  const day = Number(parts.find((p) => p.type === "day")?.value ?? date.getUTCDate());
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+}
+
+export function timestampHourInTimeZone(epochMs: number, timeZone?: string): number {
+  const tz = normalizeTimeZone(timeZone);
+  const date = new Date(epochMs);
+  if (tz === "UTC") return date.getUTCHours();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hour: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? date.getUTCHours());
+  return hour % 24;
+}
+
+export function todayEpochDay(timeZone?: string, nowMs: number = Date.now()): number {
+  return timestampToEpochDay(nowMs, timeZone);
 }
 
 export function epochDayToDate(epochDay: number): string {

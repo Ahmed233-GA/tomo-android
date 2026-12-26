@@ -22,13 +22,8 @@ object TomoNotificationSounds {
         TomoNotificationSound.BRAUN_CHIME -> R.raw.tomo_sound_01_braun_chime
         TomoNotificationSound.WARM_MARIMBA -> R.raw.tomo_sound_02_warm_marimba
         TomoNotificationSound.GLASS_TAP -> R.raw.tomo_sound_03_glass_tap
-        TomoNotificationSound.SOFT_KALIMBA -> R.raw.tomo_sound_04_soft_kalimba
         TomoNotificationSound.BAMBOO_KNOCK -> R.raw.tomo_sound_05_bamboo_knock
-        TomoNotificationSound.MORNING_BELL -> R.raw.tomo_sound_06_morning_bell
-        TomoNotificationSound.QUIET_RHODES -> R.raw.tomo_sound_07_quiet_rhodes
-        TomoNotificationSound.PAPER_CLICK -> R.raw.tomo_sound_08_paper_click
         TomoNotificationSound.DEEP_GONG -> R.raw.tomo_sound_09_deep_gong
-        TomoNotificationSound.DOUBLE_PULSE -> R.raw.tomo_sound_10_double_pulse
     }
 
     fun soundUri(context: Context, sound: TomoNotificationSound): Uri =
@@ -47,13 +42,16 @@ object TomoNotificationSounds {
                 context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             if (vibrator?.hasVibrator() == true) {
-                vibrator.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator.vibrate(VibrationEffect.createOneShot(35L, VibrationEffect.DEFAULT_AMPLITUDE))
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Haptic pulse skipped: ${t.message}")
         }
     }
 
+    /**
+     * Previews a signature sound asynchronously using prepareAsync() so the main thread never stalls.
+     */
     fun previewSound(context: Context, sound: TomoNotificationSound, withHaptic: Boolean) {
         stopPreview()
         if (withHaptic) {
@@ -68,6 +66,17 @@ object TomoNotificationSounds {
                         .build()
                 )
                 setDataSource(context.applicationContext, soundUri(context, sound))
+                setOnPreparedListener { mp ->
+                    if (activePlayer === mp) {
+                        runCatching { mp.start() }.onFailure { err ->
+                            Log.w(TAG, "Failed to start prepared sound ${sound.id}: ${err.message}")
+                            runCatching { mp.release() }
+                            if (activePlayer === mp) activePlayer = null
+                        }
+                    } else {
+                        runCatching { mp.release() }
+                    }
+                }
                 setOnCompletionListener { mp ->
                     runCatching { mp.release() }
                     if (activePlayer === mp) activePlayer = null
@@ -77,8 +86,7 @@ object TomoNotificationSounds {
                     if (activePlayer === mp) activePlayer = null
                     true
                 }
-                prepare()
-                start()
+                prepareAsync()
             }
             activePlayer = player
         } catch (t: Throwable) {

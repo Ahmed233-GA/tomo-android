@@ -6,7 +6,6 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
-    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
@@ -14,17 +13,29 @@
         android:name=".TomoApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Tomo">
+
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:theme="@style/Theme.Tomo.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -32,7 +43,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Translucent overlay for Mode 2 (Bottom Quick-Log Sheet) & Mode 3 (Full-Screen Focus Card) -->
+        <!-- Translucent overlay for Mode 2 (Bottom Quick-Log Sheet) -->
         <activity
             android:name=".feature.reminders.ReminderOverlayActivity"
             android:exported="false"
@@ -69,14 +80,32 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".feature.focus.FocusCompletionAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.tomo.habits.focus.ACTION_COMPLETION_ALARM" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.MidnightWidgetRefreshReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.tomo.habits.ACTION_MIDNIGHT_WIDGET_REFRESH" />
             </intent-filter>
         </receiver>
 
         <receiver
             android:name=".widget.TomoWidgetReceiver"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_today_title">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -88,7 +117,7 @@
         <receiver
             android:name=".widget.QuickFocusWidgetReceiver"
             android:exported="true"
-            android:label="Tomo Quick Focus">
+            android:label="@string/settings_widget_focus_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -100,7 +129,7 @@
         <receiver
             android:name=".widget.PinnedHabitWidgetReceiver"
             android:exported="true"
-            android:label="Tomo Pinned Habit">
+            android:label="@string/settings_widget_pinned_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

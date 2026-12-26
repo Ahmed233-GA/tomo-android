@@ -7,7 +7,10 @@ import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import com.tomo.habits.TomoApplication
+import com.tomo.habits.core.domain.EntryStatus
 import com.tomo.habits.core.domain.HabitLogType
+import com.tomo.habits.core.domain.NotificationMode
+import com.tomo.habits.core.domain.ReminderMath
 import com.tomo.habits.widget.refreshTomoWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import java.time.ZoneId
 
 class NotificationActionReceiver : BroadcastReceiver() {
 
@@ -25,6 +29,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val notificationId = intent.getIntExtra(
             EXTRA_NOTIFICATION_ID,
             ReminderAlarmReceiver.notificationIdForHabit(habitId)
+        )
+        val snoozeMinutes = intent.getIntExtra(
+            EXTRA_SNOOZE_MINUTES,
+            ReminderScheduler.DEFAULT_SNOOZE_MINUTES
         )
         val inlineReply = RemoteInput.getResultsFromIntent(intent)
             ?.getCharSequence(KEY_INLINE_REPLY)
@@ -42,6 +50,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         habitId = habitId,
                         reminderId = reminderId,
                         notificationId = notificationId,
+                        snoozeMinutes = snoozeMinutes,
                         inlineReply = inlineReply
                     )
                 } ?: Log.w(TAG, "Timed out handling notification action=$action")
@@ -59,6 +68,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         habitId: Long,
         reminderId: Long,
         notificationId: Int,
+        snoozeMinutes: Int,
         inlineReply: String
     ) {
         val notificationManager = NotificationManagerCompat.from(context)
@@ -66,6 +76,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         // Preview notifications use habitId <= 0; cancel cleanly without touching the database.
         if (habitId <= 0L) {
             notificationManager.cancel(notificationId)
+            ReminderAlarmReceiver.updateGroupSummaryIfNeeded(context)
             return
         }
 
@@ -75,8 +86,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             return
         }
         val repo = app.container.habitRepository
+        val settingsRepo = app.container.settingsRepository
         val scheduler = ReminderScheduler(context)
-        val todayEpoch = LocalDate.now().toEpochDay()
+        val zoneId = ZoneId.systemDefault()
+        val today = LocalDate.now(zoneId)
+        val todayEpoch = today.toEpochDay()
 
         when (action) {
             ACTION_DONE -> {
@@ -88,31 +102,77 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     epochDay = todayEpoch
                 )
                 notificationManager.cancel(notificationId)
+                ReminderAlarmReceiver.updateGroupSummaryIfNeeded(context)
                 notifyWidgetsUpdated(context)
                 Log.i(TAG, "Action DONE processed for habit=$habitId")
             }
             ACTION_INCREMENT -> {
-                repo.adjustCounter(
+                val updated = repo.adjustCounter(
                     habitId = habitId,
                     delta = 1.0,
                     epochDay = todayEpoch
                 )
-                notificationManager.cancel(notificationId)
+                val settings = settingsRepo.getSettingsOnce()
+                val habit = repo.getHabitById(habitId)
+                val keepOpen = settings.notificationMode == NotificationMode.TOP_SHADE_INLINE &&
+                    habit != null &&
+                    updated != null &&
+                    updated.status != EntryStatus.DONE
+                if (keepOpen) {
+                    val channelId = NotificationChannels.ensureReminderChannel(
+                        context = context,
+                        soundId = settings.notificationSoundId,
+                        hapticsEnabled = settings.hapticsEnabled
+                    )
+                    ReminderAlarmReceiver.postReminderNotification(
+                        context = context,
+                        habit = habit,
+                        todayEntry = updated,
+                        reminderId = reminderId,
+                        mode = settings.notificationMode,
+                        isPreview = false,
+                        channelId = channelId,
+                        silentUpdate = true
+                    )
+                } else {
+                    notificationManager.cancel(notificationId)
+                    ReminderAlarmReceiver.updateGroupSummaryIfNeeded(context)
+                }
                 notifyWidgetsUpdated(context)
-                Log.i(TAG, "Action INCREMENT +1 processed for habit=$habitId")
+                Log.i(TAG, "Action INCREMENT +1 processed for habit=$habitId keepOpen=$keepOpen")
             }
             ACTION_SNOOZE -> {
                 notificationManager.cancel(notificationId)
-                scheduler.scheduleSnooze(
+                ReminderAlarmReceiver.updateGroupSummaryIfNeeded(context)
+                val settings = settingsRepo.getSettingsOnce()
+                val nowMillis = System.currentTimeMillis()
+                val dayEndMillis = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
+                val events = ReminderAlarmReceiver.queryTodayBusyCalendarEvents(context, settings, today, zoneId)
+                val triggerAt = if (snoozeMinutes == SNOOZE_NEXT_FREE_GAP) {
+                    ReminderMath.computeNextFreeGapSnoozeMillis(
+                        events = events,
+                        nowMillis = nowMillis,
+                        dayEndMillis = dayEndMillis
+                    )
+                } else {
+                    ReminderMath.computeMeetingAwareSnoozeMillis(
+                        events = events,
+                        nowMillis = nowMillis,
+                        snoozeMinutes = snoozeMinutes,
+                        dayEndMillis = dayEndMillis
+                    )
+                }
+                scheduler.scheduleSnoozeAtMillis(
                     habitId = habitId,
                     reminderId = reminderId,
-                    snoozeMinutes = ReminderScheduler.DEFAULT_SNOOZE_MINUTES
+                    triggerAtMillis = triggerAt
                 )
-                Log.i(TAG, "Action SNOOZE 20m scheduled for habit=$habitId")
+                Log.i(TAG, "Action SNOOZE ($snoozeMinutes) scheduled for habit=$habitId at=$triggerAt")
             }
             ACTION_SKIP -> {
                 repo.markSkipped(habitId, todayEpoch)
                 notificationManager.cancel(notificationId)
+                ReminderAlarmReceiver.updateGroupSummaryIfNeeded(context)
                 notifyWidgetsUpdated(context)
                 Log.i(TAG, "Action SKIP processed for habit=$habitId")
             }
@@ -139,6 +199,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     Log.i(TAG, "Action INLINE_REPLY processed for habit=$habitId value=${parsed.value}")
                 }
                 notificationManager.cancel(notificationId)
+                ReminderAlarmReceiver.updateGroupSummaryIfNeeded(context)
             }
         }
     }
@@ -162,6 +223,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_HABIT_ID = "extra_habit_id"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+        const val EXTRA_SNOOZE_MINUTES = "extra_snooze_minutes"
+        const val SNOOZE_NEXT_FREE_GAP = -1
 
         private val LEADING_NUMBER_REGEX = Regex("^([0-9]+(?:\\.[0-9]+)?)\\b(.*)$")
 

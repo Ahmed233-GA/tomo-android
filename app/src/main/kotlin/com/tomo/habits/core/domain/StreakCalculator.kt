@@ -8,12 +8,27 @@ object StreakCalculator {
     fun computeMetrics(
         habit: Habit,
         entriesByDay: Map<Long, HabitEntry>,
-        today: LocalDate
+        today: LocalDate,
+        isPaused: Boolean = false,
+        pausedSinceEpochDay: Long? = null
     ): HabitMetrics {
-        val strength = HabitStrengthCalculator.computeStrengthPercent(habit, entriesByDay, today)
-        val current = computeCurrentRhythm(habit, entriesByDay, today)
-        val best = computeBestRhythm(habit, entriesByDay, today)
-        val consistency30 = computeConsistencyPercent(habit, entriesByDay, today, windowDays = 30)
+        val strength = HabitStrengthCalculator.computeStrengthPercent(
+            habit = habit,
+            entriesByDay = entriesByDay,
+            asOfDate = today,
+            isPaused = isPaused,
+            pausedSinceEpochDay = pausedSinceEpochDay
+        )
+        val current = computeCurrentRhythm(habit, entriesByDay, today, isPaused, pausedSinceEpochDay)
+        val best = computeBestRhythm(habit, entriesByDay, today, isPaused, pausedSinceEpochDay)
+        val consistency30 = computeConsistencyPercent(
+            habit = habit,
+            entriesByDay = entriesByDay,
+            today = today,
+            windowDays = 30,
+            isPaused = isPaused,
+            pausedSinceEpochDay = pausedSinceEpochDay
+        )
         val totalCompleted = entriesByDay.values.count { entry ->
             ScheduleEvaluator.isDaySatisfied(habit, entry, LocalDate.ofEpochDay(entry.epochDay))
         }
@@ -31,19 +46,26 @@ object StreakCalculator {
     fun computeCurrentRhythm(
         habit: Habit,
         entriesByDay: Map<Long, HabitEntry>,
-        today: LocalDate
+        today: LocalDate,
+        isPaused: Boolean = false,
+        pausedSinceEpochDay: Long? = null
     ): Int {
         val todayEpoch = today.toEpochDay()
-        val startEpoch = minOf(
-            habit.createdDateEpochDay,
-            entriesByDay.keys.minOrNull() ?: habit.createdDateEpochDay
+        val effectiveCreated = ScheduleEvaluator.effectiveCreatedEpochDay(habit, entriesByDay)
+        if (todayEpoch < effectiveCreated) return 0
+
+        val effectivePausedFrom = HabitStrengthCalculator.resolvePausedStartEpochDay(
+            isPaused = isPaused,
+            pausedSinceEpochDay = pausedSinceEpochDay,
+            entriesByDay = entriesByDay,
+            asOfEpochDay = todayEpoch
         )
-        if (todayEpoch < startEpoch) return 0
 
         val todayEntry = entriesByDay[todayEpoch]
         var day = if (
             ScheduleEvaluator.isDaySatisfied(habit, todayEntry, today) ||
-            todayEntry?.status == EntryStatus.SKIPPED
+            todayEntry?.status == EntryStatus.SKIPPED ||
+            (effectivePausedFrom != null && todayEpoch >= effectivePausedFrom)
         ) {
             todayEpoch
         } else {
@@ -51,17 +73,18 @@ object StreakCalculator {
         }
 
         var streak = 0
-        while (day >= startEpoch) {
+        while (day >= effectiveCreated) {
             val date = LocalDate.ofEpochDay(day)
             val entry = entriesByDay[day]
             when {
                 entry?.status == EntryStatus.SKIPPED -> Unit
                 ScheduleEvaluator.isDaySatisfied(habit, entry, date) -> streak++
+                effectivePausedFrom != null && day >= effectivePausedFrom && entry == null -> Unit
                 habit.scheduleType == ScheduleType.TIMES_PER_WEEK -> {
                     val (done, target) = ScheduleEvaluator.weeklyProgress(habit, entriesByDay, date)
                     if (done < target && date.toEpochDay() < todayEpoch) break
                 }
-                !ScheduleEvaluator.isDueOn(habit, date) -> Unit
+                !ScheduleEvaluator.isDueOn(habit, date, effectiveCreated) -> Unit
                 else -> break
             }
             day--
@@ -72,18 +95,24 @@ object StreakCalculator {
     fun computeBestRhythm(
         habit: Habit,
         entriesByDay: Map<Long, HabitEntry>,
-        today: LocalDate
+        today: LocalDate,
+        isPaused: Boolean = false,
+        pausedSinceEpochDay: Long? = null
     ): Int {
         val endEpoch = today.toEpochDay()
-        val startEpoch = minOf(
-            habit.createdDateEpochDay,
-            entriesByDay.keys.minOrNull() ?: habit.createdDateEpochDay
+        val effectiveCreated = ScheduleEvaluator.effectiveCreatedEpochDay(habit, entriesByDay)
+        if (endEpoch < effectiveCreated) return 0
+
+        val effectivePausedFrom = HabitStrengthCalculator.resolvePausedStartEpochDay(
+            isPaused = isPaused,
+            pausedSinceEpochDay = pausedSinceEpochDay,
+            entriesByDay = entriesByDay,
+            asOfEpochDay = endEpoch
         )
-        if (endEpoch < startEpoch) return 0
 
         var best = 0
         var running = 0
-        var day = startEpoch
+        var day = effectiveCreated
         while (day <= endEpoch) {
             val date = LocalDate.ofEpochDay(day)
             val entry = entriesByDay[day]
@@ -93,11 +122,12 @@ object StreakCalculator {
                     running++
                     if (running > best) best = running
                 }
+                effectivePausedFrom != null && day >= effectivePausedFrom && entry == null -> Unit
                 habit.scheduleType == ScheduleType.TIMES_PER_WEEK -> {
                     val (done, target) = ScheduleEvaluator.weeklyProgress(habit, entriesByDay, date)
                     if (done < target) running = 0
                 }
-                !ScheduleEvaluator.isDueOn(habit, date) -> Unit
+                !ScheduleEvaluator.isDueOn(habit, date, effectiveCreated) -> Unit
                 else -> running = 0
             }
             day++
@@ -109,11 +139,21 @@ object StreakCalculator {
         habit: Habit,
         entriesByDay: Map<Long, HabitEntry>,
         today: LocalDate,
-        windowDays: Int = 30
+        windowDays: Int = 30,
+        isPaused: Boolean = false,
+        pausedSinceEpochDay: Long? = null
     ): Int {
         val endEpoch = today.toEpochDay()
-        val startEpoch = maxOf(habit.createdDateEpochDay, endEpoch - (windowDays - 1))
+        val effectiveCreated = ScheduleEvaluator.effectiveCreatedEpochDay(habit, entriesByDay)
+        val startEpoch = maxOf(effectiveCreated, endEpoch - (windowDays - 1))
         if (endEpoch < startEpoch) return 0
+
+        val effectivePausedFrom = HabitStrengthCalculator.resolvePausedStartEpochDay(
+            isPaused = isPaused,
+            pausedSinceEpochDay = pausedSinceEpochDay,
+            entriesByDay = entriesByDay,
+            asOfEpochDay = endEpoch
+        )
 
         var dueDays = 0
         var satisfiedDays = 0
@@ -121,11 +161,13 @@ object StreakCalculator {
         while (day <= endEpoch) {
             val date = LocalDate.ofEpochDay(day)
             val entry = entriesByDay[day]
-            if (entry?.status == EntryStatus.SKIPPED) {
+            if (entry?.status == EntryStatus.SKIPPED ||
+                (effectivePausedFrom != null && day >= effectivePausedFrom && entry == null)
+            ) {
                 day++
                 continue
             }
-            if (ScheduleEvaluator.isDueOn(habit, date)) {
+            if (ScheduleEvaluator.isDueOn(habit, date, effectiveCreated)) {
                 dueDays++
                 if (ScheduleEvaluator.isDaySatisfied(habit, entry, date)) satisfiedDays++
             }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,10 +36,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tomo.habits.R
 import com.tomo.habits.core.ui.components.TomoCard
 import com.tomo.habits.core.ui.components.TomoPrimaryPillButton
 import com.tomo.habits.core.ui.components.TomoSectionHeader
@@ -99,14 +107,15 @@ fun ManageCalendarsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Manage Calendars",
+                        text = stringResource(R.string.cal_manage_title),
                         fontFamily = TomoSansFamily,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = c.inkPrimary
+                        color = c.inkPrimary,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "Visible calendars drive Free-Gap detection",
+                        text = stringResource(R.string.cal_manage_subtitle),
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp,
                         color = c.inkMuted
@@ -121,21 +130,22 @@ fun ManageCalendarsSheet(
                     color = c.recessed,
                     border = BorderStroke(1.dp, c.hairline),
                     shadowElevation = 0.dp,
-                    tonalElevation = 0.dp
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Refresh calendars",
+                            contentDescription = null,
                             tint = c.inkPrimary,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Refresh",
+                            text = stringResource(R.string.cal_manage_refresh),
                             fontFamily = TomoSansFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -151,53 +161,47 @@ fun ManageCalendarsSheet(
                 TomoCard(recessed = true, contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Calendar access not granted",
+                            text = stringResource(R.string.cal_connect_title),
                             fontFamily = TomoSansFamily,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = c.inkPrimary
                         )
                         Text(
-                            text = "Grant read access to list your on-device Google and local calendars without signing in.",
+                            text = stringResource(R.string.cal_connect_body),
                             fontFamily = TomoSansFamily,
                             fontSize = 13.sp,
                             color = c.inkMuted
                         )
                         TomoPrimaryPillButton(
-                            text = "Connect Google Calendar",
+                            text = stringResource(R.string.cal_connect_cta),
                             onClick = {
                                 onRequestCalendarPermission()
                                 onDismiss()
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                         )
                     }
                 }
             } else if (calendars.isEmpty()) {
                 TomoCard(recessed = true, contentPadding = PaddingValues(16.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "No device calendars found",
-                            fontFamily = TomoSansFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.inkPrimary
-                        )
-                        Text(
-                            text = "Ensure at least one calendar account is synced in Android Settings, then tap Refresh.",
-                            fontFamily = TomoSansFamily,
-                            fontSize = 13.sp,
-                            color = c.inkMuted
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.cal_manage_empty),
+                        fontFamily = TomoSansFamily,
+                        fontSize = 13.sp,
+                        color = c.inkMuted
+                    )
                 }
             } else {
                 TomoSectionHeader(
                     title = if (visibleCalendarIds.isEmpty()) {
-                        "On-Device Calendars · All Visible"
+                        "${stringResource(R.string.settings_cal_primary_title)} · ${stringResource(R.string.settings_cal_visible_all)}"
                     } else {
-                        "On-Device Calendars"
-                    }
+                        stringResource(R.string.settings_cal_primary_title)
+                    },
+                    modifier = Modifier.semantics { heading() }
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -225,11 +229,21 @@ private fun CalendarVisibilityRow(
 ) {
     val c = TomoThemeTokens.colors
     val rowBg = if (isVisible) c.surface else c.recessed
+    val stateLabel = if (isVisible) {
+        stringResource(R.string.cal_manage_visible)
+    } else {
+        stringResource(R.string.cal_manage_hidden)
+    }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(10.dp))
+            .semantics(mergeDescendants = true) {
+                role = Role.Checkbox
+                stateDescription = stateLabel
+            }
             .clickable(onClick = onToggle),
         shape = RoundedCornerShape(10.dp),
         color = rowBg,
@@ -260,7 +274,7 @@ private fun CalendarVisibilityRow(
                 if (isVisible) {
                     Icon(
                         imageVector = Icons.Outlined.Check,
-                        contentDescription = if (isVisible) "Visible" else "Hidden",
+                        contentDescription = null,
                         tint = c.surface,
                         modifier = Modifier.size(14.dp)
                     )
@@ -287,9 +301,8 @@ private fun CalendarVisibilityRow(
                     )
 
                     val badgeText = when {
-                        calendar.isHabitsCalendar -> "HABITS"
-                        calendar.isPrimary -> "PRIMARY"
-                        !calendar.canWrite -> "READ-ONLY"
+                        calendar.isPrimary -> stringResource(R.string.cal_manage_badge_primary)
+                        !calendar.canWrite -> stringResource(R.string.cal_manage_badge_readonly)
                         else -> null
                     }
                     if (badgeText != null) {
@@ -313,7 +326,7 @@ private fun CalendarVisibilityRow(
                 }
 
                 Text(
-                    text = calendar.accountName.ifBlank { "On-device local calendar" },
+                    text = calendar.accountName.ifBlank { stringResource(R.string.cal_manage_local_account) },
                     fontFamily = TomoMonoFamily,
                     fontSize = 11.sp,
                     color = c.inkMuted,

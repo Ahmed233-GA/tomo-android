@@ -1,7 +1,6 @@
 package com.tomo.habits.feature.detail
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,20 +23,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,59 +41,73 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tomo.habits.R
 import com.tomo.habits.core.domain.EntryStatus
-import com.tomo.habits.core.domain.FocusMode
 import com.tomo.habits.core.domain.FocusSession
-import com.tomo.habits.core.domain.FreeGapWindow
 import com.tomo.habits.core.domain.Habit
 import com.tomo.habits.core.domain.HabitEntry
+import com.tomo.habits.core.domain.HabitLogType
 import com.tomo.habits.core.domain.HabitStrengthCalculator
 import com.tomo.habits.core.domain.ScheduleEvaluator
 import com.tomo.habits.core.domain.StreakCalculator
 import com.tomo.habits.core.ui.components.HabitIconView
 import com.tomo.habits.core.ui.components.TomoCard
 import com.tomo.habits.core.ui.components.TomoSectionHeader
+import com.tomo.habits.core.ui.components.TomoUiIcons
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
-import kotlinx.coroutines.delay
+import com.tomo.habits.feature.focus.FocusTimerService
+import com.tomo.habits.feature.today.ManualLogDialog
+import com.tomo.habits.feature.today.localizedScheduleSummary
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
-import kotlin.math.PI
-import kotlin.math.cos
+import java.util.Locale
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Composable
 fun HabitDetailScreen(
@@ -112,15 +121,28 @@ fun HabitDetailScreen(
     onQuickLog: () -> Unit,
     onArchiveHabit: () -> Unit = {},
     onToggleBackfillDay: (epochDay: Long) -> Unit = {},
-    onSetBackfillStatus: (epochDay: Long, status: EntryStatus) -> Unit = { _, _ -> }
+    onSetBackfillStatus: (epochDay: Long, status: EntryStatus) -> Unit = { _, _ -> },
+    onLogManualEntry: ((value: Double?, note: String, epochDay: Long) -> Unit)? = null,
+    isVacationMode: Boolean = false,
+    vacationStartEpochDay: Long? = null
 ) {
     val c = TomoThemeTokens.colors
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val locale = Locale.getDefault()
     val today = remember { LocalDate.now() }
+    val todayEpoch = today.toEpochDay()
     val entriesByDay = remember(entries) { entries.associateBy { it.epochDay } }
-    val metrics = remember(habit, entriesByDay, today) {
-        StreakCalculator.computeMetrics(habit, entriesByDay, today)
+    val metrics = remember(habit, entriesByDay, today, isVacationMode, vacationStartEpochDay) {
+        StreakCalculator.computeMetrics(
+            habit = habit,
+            entriesByDay = entriesByDay,
+            today = today,
+            isPaused = isVacationMode,
+            pausedSinceEpochDay = vacationStartEpochDay
+        )
     }
-    val todayEntry = entriesByDay[today.toEpochDay()]
+    val todayEntry = entriesByDay[todayEpoch]
     val isDoneToday = remember(habit, todayEntry, today) {
         ScheduleEvaluator.isDaySatisfied(habit, todayEntry, today)
     }
@@ -134,423 +156,522 @@ fun HabitDetailScreen(
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showBackfillSheet by remember { mutableStateOf(false) }
+    var showManualDialog by remember { mutableStateOf(false) }
     var trendWindowDays by rememberSaveable { mutableIntStateOf(30) }
 
-    val strengthHistory = remember(habit, entriesByDay, today, trendWindowDays) {
+    val strengthHistory = remember(habit, entriesByDay, today, trendWindowDays, isVacationMode, vacationStartEpochDay) {
         HabitStrengthCalculator.computeStrengthHistory(
             habit = habit,
             entriesByDay = entriesByDay,
             asOfDate = today,
-            windowDays = trendWindowDays
+            windowDays = trendWindowDays,
+            isPaused = isVacationMode,
+            pausedSinceEpochDay = vacationStartEpochDay
         )
     }
-    val weekdayStats = remember(habit, entriesByDay, today) {
-        computeWeekdayRhythmStats(habit, entriesByDay, today)
+    val weekdayStats = remember(habit, entriesByDay, today, locale) {
+        computeWeekdayRhythmStats(habit, entriesByDay, today, locale)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.canvas)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        // Top bar: Back | Icon + Title | Edit | Archive | Delete
-        Row(
+    val counterAlreadyDoneMsg = stringResource(
+        R.string.detail_counter_already_done,
+        (todayEntry?.value ?: 0.0).roundToInt(),
+        habit.targetValue.coerceAtLeast(1.0).roundToInt()
+    )
+
+    Scaffold(
+        containerColor = c.canvas,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+    ) { innerPadding ->
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
+            // Top bar: Back | Icon + Title | Edit | Archive | Delete (all >= 48dp)
             Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        tint = c.inkPrimary
-                    )
-                }
-                HabitIconView(
-                    iconKey = habit.iconKey,
-                    contentDescription = null,
-                    tint = c.inkPrimary,
-                    size = 20.dp
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = habit.name,
-                        color = c.inkPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = habit.question.ifBlank { ScheduleEvaluator.scheduleSummary(habit) },
-                        color = c.inkMuted,
-                        fontFamily = TomoMonoFamily,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onEdit) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = "Edit habit",
-                        tint = c.inkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = onArchiveHabit) {
-                    Icon(
-                        imageVector = Icons.Outlined.Archive,
-                        contentDescription = "Archive habit",
-                        tint = c.inkMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = { showDeleteConfirm = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Delete habit",
-                        tint = c.inkMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(thickness = 1.dp, color = c.hairline)
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (habit.personalCue.isNotBlank()) {
-                item(key = "cue") {
-                    TomoCard(
-                        recessed = true,
-                        cornerRadius = 10.dp,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Cue · ${habit.personalCue}",
-                            color = c.inkMuted,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-
-            // Prominent Start Focus Session -> CTA + Log Now ✓
-            item(key = "actions") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = onStartFocus,
-                        shape = CircleShape,
-                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = c.accent,
-                            contentColor = c.onAccent
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
-                        modifier = Modifier
-                            .weight(1.35f)
-                            .height(48.dp)
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Text(
-                            text = "Start Focus Session →",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back),
+                            tint = c.inkPrimary
                         )
                     }
+                    HabitIconView(
+                        iconKey = habit.iconKey,
+                        contentDescription = null,
+                        tint = c.inkPrimary,
+                        size = 20.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = habit.name,
+                            color = c.inkPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = habit.effectivePrompt.ifBlank { localizedScheduleSummary(habit) },
+                            color = c.inkMuted,
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
-                    Surface(
-                        onClick = onQuickLog,
-                        shape = CircleShape,
-                        color = if (isDoneToday) c.recessed else c.surface,
-                        border = BorderStroke(1.dp, if (isDoneToday) c.accent else c.hairline),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier
-                            .weight(0.95f)
-                            .height(48.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = stringResource(R.string.common_edit),
+                            tint = c.inkPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onArchiveHabit,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = TomoUiIcons.Archive),
+                            contentDescription = stringResource(R.string.detail_archive),
+                            tint = c.inkMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = stringResource(R.string.common_delete),
+                            tint = c.inkMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = c.hairline)
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (habit.effectivePrompt.isNotBlank()) {
+                    item(key = "prompt", contentType = "prompt") {
+                        TomoCard(
+                            recessed = true,
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Text(
-                                text = if (isDoneToday) "Done Today ✓" else "Log Now ✓",
-                                color = if (isDoneToday) c.accent else c.inkPrimary,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                text = habit.effectivePrompt,
+                                color = c.inkMuted,
+                                fontSize = 13.sp
                             )
                         }
                     }
                 }
-            }
 
-            // EWMA Habit Strength + Trend Line Card
-            item(key = "strength") {
-                TomoCard(
-                    cornerRadius = 12.dp,
-                    contentPadding = PaddingValues(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
+                // Prominent Start Focus CTA + Log Now / Done Today
+                item(key = "actions", contentType = "actions") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onStartFocus,
+                            shape = CircleShape,
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.accent,
+                                contentColor = c.onAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .heightIn(min = 48.dp)
                         ) {
-                            Column {
+                            Text(
+                                text = stringResource(R.string.detail_start_focus),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = {
+                                when {
+                                    // Wire Manual/Note habits directly to ManualLogDialog
+                                    habit.logType == HabitLogType.MANUAL_NOTE && onLogManualEntry != null -> {
+                                        showManualDialog = true
+                                    }
+                                    // Guard Counter habits from silently incrementing past target
+                                    habit.logType == HabitLogType.COUNTER && isDoneToday -> {
+                                        scope.launch {
+                                            val res = snackbarHostState.showSnackbar(
+                                                message = counterAlreadyDoneMsg,
+                                                actionLabel = "+1",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (res == SnackbarResult.ActionPerformed) {
+                                                onQuickLog()
+                                            }
+                                        }
+                                    }
+                                    else -> onQuickLog()
+                                }
+                            },
+                            shape = CircleShape,
+                            color = if (isDoneToday) c.recessed else c.surface,
+                            border = BorderStroke(1.dp, if (isDoneToday) c.accent else c.hairline),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "HABIT STRENGTH (EWMA)",
+                                    text = if (isDoneToday) {
+                                        stringResource(R.string.detail_done_today)
+                                    } else {
+                                        stringResource(R.string.detail_log_now)
+                                    },
+                                    color = if (isDoneToday) c.accent else c.inkPrimary,
+                                    fontFamily = TomoMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                if (isDoneToday) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = c.accent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Habit Strength + Trend Line Card
+                item(key = "strength", contentType = "strength_card") {
+                    val trendDesc = stringResource(R.string.detail_trend_desc)
+                    TomoCard(
+                        cornerRadius = 12.dp,
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.detail_strength_label).uppercase(),
+                                        color = c.inkMuted,
+                                        fontFamily = TomoMonoFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.8.sp,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
+                                    Text(
+                                        text = "${metrics.strengthPercent}%",
+                                        color = c.inkPrimary,
+                                        fontFamily = TomoMonoFamily,
+                                        fontSize = 32.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "${stringResource(R.string.detail_consistency_30d)}: ${metrics.consistency30dPercent}%",
+                                    color = c.accent,
+                                    fontFamily = TomoMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            // Monochrome segmented toggle: 1M | 3M | 1Y (>= 48dp height)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.detail_trend_title).uppercase(),
                                     color = c.inkMuted,
                                     fontFamily = TomoMonoFamily,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     letterSpacing = 0.8.sp
                                 )
-                                Text(
-                                    text = "${metrics.strengthPercent}%",
-                                    color = c.inkPrimary,
-                                    fontFamily = TomoMonoFamily,
-                                    fontSize = 32.sp,
-                                    fontWeight = FontWeight.Bold
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(c.recessed)
+                                        .border(1.dp, c.hairline, RoundedCornerShape(8.dp))
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    listOf(
+                                        30 to stringResource(R.string.detail_trend_1m),
+                                        90 to stringResource(R.string.detail_trend_3m),
+                                        365 to stringResource(R.string.detail_trend_1y)
+                                    ).forEach { (days, label) ->
+                                        val selected = trendWindowDays == days
+                                        Box(
+                                            modifier = Modifier
+                                                .heightIn(min = 36.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (selected) c.inkPrimary else Color.Transparent)
+                                                .clickable { trendWindowDays = days }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (selected) c.surface else c.inkMuted,
+                                                fontFamily = TomoMonoFamily,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            EwmaStrengthTrendChart(
+                                history = strengthHistory,
+                                contentDesc = "$trendDesc (${metrics.strengthPercent}%)"
+                            )
+
+                            HorizontalDivider(thickness = 1.dp, color = c.hairline)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                MetricColumn(
+                                    label = stringResource(R.string.detail_current_rhythm),
+                                    value = stringResource(R.string.detail_days_unit, metrics.currentRhythmDays)
+                                )
+                                MetricColumn(
+                                    label = stringResource(R.string.detail_best_rhythm),
+                                    value = stringResource(R.string.detail_days_unit, metrics.bestRhythmDays)
+                                )
+                                MetricColumn(
+                                    label = stringResource(R.string.detail_total_done),
+                                    value = "${metrics.totalCompleted}"
+                                )
+                                MetricColumn(
+                                    label = stringResource(R.string.detail_rest_days),
+                                    value = "${metrics.restDaysCount}"
                                 )
                             }
-                            Text(
-                                text = "30d: ${metrics.consistency30dPercent}%",
-                                color = c.accent,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
                         }
+                    }
+                }
 
-                        // Monochrome segmented toggle: 1M (30d) | 3M (90d) | 1Y (365d)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "STRENGTH TREND",
-                                color = c.inkMuted,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp
-                            )
+                // Quick Backfill Strip (5 Recent Days, >= 48dp touch height)
+                item(key = "quick_backfill", contentType = "quick_backfill") {
+                    QuickBackfillStripCard(
+                        habit = habit,
+                        entriesByDay = entriesByDay,
+                        today = today,
+                        onToggleBackfillDay = onToggleBackfillDay
+                    )
+                }
+
+                // 16-week (7 x 16) Monochrome + Vermilion Heatmap
+                item(key = "heatmap", contentType = "heatmap") {
+                    val heatmapDesc = stringResource(R.string.detail_heatmap_desc, metrics.strengthPercent)
+                    TomoCard(
+                        cornerRadius = 12.dp,
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(c.recessed)
-                                    .border(1.dp, c.hairline, RoundedCornerShape(8.dp))
-                                    .padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf(
-                                    30 to "1M",
-                                    90 to "3M",
-                                    365 to "1Y"
-                                ).forEach { (days, label) ->
-                                    val selected = trendWindowDays == days
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (selected) c.inkPrimary else Color.Transparent)
-                                            .clickable { trendWindowDays = days }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                        contentAlignment = Alignment.Center
+                                Text(
+                                    text = stringResource(R.string.detail_heatmap_title).uppercase(),
+                                    color = c.inkMuted,
+                                    fontFamily = TomoMonoFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                                // >= 48dp touch target + mirrored arrow icon
+                                Surface(
+                                    onClick = { showBackfillSheet = true },
+                                    shape = CircleShape,
+                                    color = c.recessed,
+                                    border = BorderStroke(1.dp, c.hairline),
+                                    shadowElevation = 0.dp,
+                                    tonalElevation = 0.dp,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
-                                            text = label,
-                                            color = if (selected) c.surface else c.inkMuted,
+                                            text = stringResource(R.string.detail_edit_older_days),
+                                            color = c.inkPrimary,
                                             fontFamily = TomoMonoFamily,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             softWrap = false
                                         )
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = c.inkPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
                             }
-                        }
 
-                        EwmaStrengthTrendChart(history = strengthHistory)
-
-                        HorizontalDivider(thickness = 1.dp, color = c.hairline)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            MetricColumn(
-                                label = "Current Rhythm",
-                                value = "${metrics.currentRhythmDays}d"
+                            Habit16WeekHeatmap(
+                                habit = habit,
+                                entriesByDay = entriesByDay,
+                                today = today,
+                                contentDesc = heatmapDesc
                             )
-                            MetricColumn(
-                                label = "Best Rhythm",
-                                value = "${metrics.bestRhythmDays}d"
-                            )
-                            MetricColumn(
-                                label = "Completed",
-                                value = "${metrics.totalCompleted}"
-                            )
-                            MetricColumn(
-                                label = "Rest Days",
-                                value = "${metrics.restDaysCount}"
-                            )
-                        }
-                    }
-                }
-            }
 
-            // Quick Backfill Strip (5 Recent Days, >= 48dp touch height)
-            item(key = "quick_backfill") {
-                QuickBackfillStripCard(
-                    habit = habit,
-                    entriesByDay = entriesByDay,
-                    today = today,
-                    onToggleBackfillDay = onToggleBackfillDay
-                )
-            }
-
-            // 16-week (7 x 16) Monochrome + Vermilion Heatmap
-            item(key = "heatmap") {
-                TomoCard(
-                    cornerRadius = 12.dp,
-                    contentPadding = PaddingValues(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "16-WEEK CONSISTENCY",
-                                color = c.inkMuted,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp
-                            )
-                            Surface(
-                                onClick = { showBackfillSheet = true },
-                                shape = CircleShape,
-                                color = c.recessed,
-                                border = BorderStroke(1.dp, c.hairline),
-                                shadowElevation = 0.dp,
-                                tonalElevation = 0.dp
-                            ) {
-                                Text(
-                                    text = "Edit older days →",
-                                    color = c.inkPrimary,
-                                    fontFamily = TomoMonoFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-
-                        Habit16WeekHeatmap(
-                            habit = habit,
-                            entriesByDay = entriesByDay,
-                            today = today
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${habitFocusSessions.size} focus",
-                                color = c.inkMuted,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 10.sp
-                            )
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                HeatmapLegendDot(color = c.recessed, label = "None", bordered = true)
-                                Spacer(Modifier.width(8.dp))
-                                HeatmapLegendDot(color = c.inkMuted.copy(alpha = 0.35f), label = "Rest", bordered = false)
-                                Spacer(Modifier.width(8.dp))
-                                HeatmapLegendDot(color = c.accent.copy(alpha = 0.42f), label = "Partial", bordered = false)
-                                Spacer(Modifier.width(8.dp))
-                                HeatmapLegendDot(color = c.accent, label = "Done", bordered = false)
+                                Text(
+                                    text = "${habitFocusSessions.size} ${stringResource(R.string.focus_title)}",
+                                    color = c.inkMuted,
+                                    fontFamily = TomoMonoFamily,
+                                    fontSize = 10.sp
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    HeatmapLegendDot(color = c.recessed, label = stringResource(R.string.detail_legend_none), bordered = true)
+                                    Spacer(Modifier.width(8.dp))
+                                    HeatmapLegendDot(color = c.inkMuted.copy(alpha = 0.35f), label = stringResource(R.string.detail_legend_rest), bordered = false)
+                                    Spacer(Modifier.width(8.dp))
+                                    HeatmapLegendDot(color = c.accent.copy(alpha = 0.42f), label = stringResource(R.string.detail_legend_partial), bordered = false)
+                                    Spacer(Modifier.width(8.dp))
+                                    HeatmapLegendDot(color = c.accent, label = stringResource(R.string.detail_legend_done), bordered = false)
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // Day-of-Week Rhythm Card
-            item(key = "weekday_rhythm") {
-                DayOfWeekRhythmCard(stats = weekdayStats)
-            }
-
-            // Recent Logs
-            item(key = "recent_header") {
-                TomoSectionHeader(title = "Recent Logs")
-            }
-
-            if (recentEntries.isEmpty() && habitFocusSessions.isEmpty()) {
-                item(key = "no_logs") {
-                    TomoCard(
-                        recessed = true,
-                        cornerRadius = 10.dp,
-                        contentPadding = PaddingValues(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "No logs recorded yet. Tap Log Now or Start Focus Session above.",
-                            color = c.inkMuted,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            } else {
-                items(
-                    items = recentEntries,
-                    key = { "entry_${it.epochDay}" }
-                ) { entry ->
-                    RecentEntryRow(habit = habit, entry = entry)
+                // Day-of-Week Rhythm Card
+                item(key = "weekday_rhythm", contentType = "weekday_rhythm") {
+                    DayOfWeekRhythmCard(stats = weekdayStats)
                 }
 
-                if (habitFocusSessions.isNotEmpty()) {
-                    item(key = "focus_header") {
-                        Spacer(Modifier.height(4.dp))
-                        TomoSectionHeader(title = "Focus Sessions")
+                // Recent Logs
+                item(key = "recent_header", contentType = "section_header") {
+                    TomoSectionHeader(
+                        title = stringResource(R.string.detail_recent_logs),
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+
+                if (recentEntries.isEmpty() && habitFocusSessions.isEmpty()) {
+                    item(key = "no_logs", contentType = "empty") {
+                        TomoCard(
+                            recessed = true,
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(R.string.detail_no_logs),
+                                color = c.inkMuted,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
+                } else {
                     items(
-                        items = habitFocusSessions.take(10),
-                        key = { "focus_${it.id}_${it.startTimeMillis}" }
-                    ) { session ->
-                        RecentFocusSessionRow(session = session)
+                        items = recentEntries,
+                        key = { "entry_${it.epochDay}" },
+                        contentType = { "entry_row" }
+                    ) { entry ->
+                        RecentEntryRow(habit = habit, entry = entry)
+                    }
+
+                    if (habitFocusSessions.isNotEmpty()) {
+                        item(key = "focus_header", contentType = "section_header") {
+                            Spacer(Modifier.height(4.dp))
+                            TomoSectionHeader(
+                                title = stringResource(R.string.detail_focus_history),
+                                modifier = Modifier.semantics { heading() }
+                            )
+                        }
+                        items(
+                            items = habitFocusSessions.take(10),
+                            key = { "focus_${it.id}_${it.startTimeMillis}" },
+                            contentType = { "focus_row" }
+                        ) { session ->
+                            RecentFocusSessionRow(session = session)
+                        }
                     }
                 }
             }
@@ -565,14 +686,14 @@ fun HabitDetailScreen(
             textContentColor = c.inkMuted,
             title = {
                 Text(
-                    text = "Delete \"${habit.name}\"?",
+                    text = stringResource(R.string.detail_delete_title),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 17.sp
                 )
             },
             text = {
                 Text(
-                    text = "This removes the habit, its reminders, and check-in history from this device.",
+                    text = stringResource(R.string.detail_delete_body, habit.name),
                     fontSize = 13.sp
                 )
             },
@@ -581,14 +702,18 @@ fun HabitDetailScreen(
                     onClick = {
                         showDeleteConfirm = false
                         onDelete()
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Delete", color = c.accent, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.common_delete), color = c.accent, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel", color = c.inkMuted)
+                TextButton(
+                    onClick = { showDeleteConfirm = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.common_cancel), color = c.inkMuted)
                 }
             }
         )
@@ -603,15 +728,31 @@ fun HabitDetailScreen(
             onDismiss = { showBackfillSheet = false }
         )
     }
+
+    if (showManualDialog && onLogManualEntry != null) {
+        ManualLogDialog(
+            habit = habit,
+            existingEntry = todayEntry,
+            onDismiss = { showManualDialog = false },
+            onSave = { value, note ->
+                onLogManualEntry(value, note, todayEpoch)
+                showManualDialog = false
+            }
+        )
+    }
 }
 
 @Composable
-private fun EwmaStrengthTrendChart(history: List<Float>) {
+private fun EwmaStrengthTrendChart(
+    history: List<Float>,
+    contentDesc: String
+) {
     val c = TomoThemeTokens.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(108.dp),
+            .height(108.dp)
+            .semantics { contentDescription = contentDesc },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
@@ -631,68 +772,75 @@ private fun EwmaStrengthTrendChart(history: List<Float>) {
             }
         }
 
-        Canvas(
+        // Cached Canvas Path via drawWithCache for smooth 60/120Hz scrolling
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .padding(vertical = 6.dp)
-        ) {
-            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
-            val hairlineStroke = 1.dp.toPx()
-            val yLevels = listOf(0f, size.height / 2f, size.height)
-            yLevels.forEach { y ->
-                drawLine(
-                    color = c.hairline,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = hairlineStroke,
-                    pathEffect = dashEffect
-                )
-            }
-
-            if (history.isNotEmpty()) {
-                val strokeWidth = 2.dp.toPx()
-                if (history.size == 1) {
-                    val y = size.height * (1f - history[0].coerceIn(0f, 1f))
-                    drawLine(
-                        color = c.accent,
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = strokeWidth,
-                        cap = StrokeCap.Round
+                .drawWithCache {
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
+                    val hairlineStroke = 1.dp.toPx()
+                    val strokeWidth = 2.dp.toPx()
+                    val dotRadius = 3.5.dp.toPx()
+                    val strokeStyle = Stroke(
+                        width = strokeWidth,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
                     )
-                    drawCircle(
-                        color = c.accent,
-                        radius = 3.5.dp.toPx(),
-                        center = Offset(size.width, y)
-                    )
-                } else {
-                    val path = Path()
-                    val stepX = size.width / (history.size - 1).toFloat()
+                    val cachedPath = Path()
                     var lastY = size.height
-                    history.forEachIndexed { index, raw ->
-                        val x = index * stepX
-                        val y = size.height * (1f - raw.coerceIn(0f, 1f))
-                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        lastY = y
+                    if (history.size > 1) {
+                        val stepX = size.width / (history.size - 1).toFloat()
+                        history.forEachIndexed { index, raw ->
+                            val x = index * stepX
+                            val y = size.height * (1f - raw.coerceIn(0f, 1f))
+                            if (index == 0) cachedPath.moveTo(x, y) else cachedPath.lineTo(x, y)
+                            lastY = y
+                        }
+                    } else if (history.size == 1) {
+                        lastY = size.height * (1f - history[0].coerceIn(0f, 1f))
                     }
-                    drawPath(
-                        path = path,
-                        color = c.accent,
-                        style = Stroke(
-                            width = strokeWidth,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                    drawCircle(
-                        color = c.accent,
-                        radius = 3.5.dp.toPx(),
-                        center = Offset(size.width, lastY)
-                    )
+
+                    onDrawBehind {
+                        val yLevels = listOf(0f, size.height / 2f, size.height)
+                        yLevels.forEach { y ->
+                            drawLine(
+                                color = c.hairline,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = hairlineStroke,
+                                pathEffect = dashEffect
+                            )
+                        }
+                        if (history.size == 1) {
+                            drawLine(
+                                color = c.accent,
+                                start = Offset(0f, lastY),
+                                end = Offset(size.width, lastY),
+                                strokeWidth = strokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(
+                                color = c.accent,
+                                radius = dotRadius,
+                                center = Offset(size.width, lastY)
+                            )
+                        } else if (history.size > 1) {
+                            drawPath(
+                                path = cachedPath,
+                                color = c.accent,
+                                style = strokeStyle
+                            )
+                            drawCircle(
+                                color = c.accent,
+                                radius = dotRadius,
+                                center = Offset(size.width, lastY)
+                            )
+                        }
+                    }
                 }
-            }
-        }
+        )
     }
 }
 
@@ -704,6 +852,7 @@ private fun QuickBackfillStripCard(
     onToggleBackfillDay: (Long) -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     TomoCard(
         cornerRadius = 12.dp,
         contentPadding = PaddingValues(14.dp),
@@ -716,7 +865,7 @@ private fun QuickBackfillStripCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "QUICK LOG · LAST 5 DAYS",
+                    text = stringResource(R.string.detail_quick_log_5d).uppercase(),
                     color = c.inkMuted,
                     fontFamily = TomoMonoFamily,
                     fontSize = 10.sp,
@@ -724,7 +873,7 @@ private fun QuickBackfillStripCard(
                     letterSpacing = 0.8.sp
                 )
                 Text(
-                    text = "Tap to toggle",
+                    text = stringResource(R.string.detail_tap_to_toggle),
                     color = c.inkMuted,
                     fontFamily = TomoMonoFamily,
                     fontSize = 10.sp
@@ -764,6 +913,10 @@ private fun QuickBackfillStripCard(
                         else -> c.inkPrimary
                     }
 
+                    val shortDay = remember(date, locale) {
+                        date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+                    }
+
                     Surface(
                         onClick = { onToggleBackfillDay(epochDay) },
                         shape = RoundedCornerShape(10.dp),
@@ -781,8 +934,8 @@ private fun QuickBackfillStripCard(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = shortDayName(date.dayOfWeek),
-                                color = if (satisfied) c.onAccent.copy(alpha = 0.85f) else c.inkMuted,
+                                text = shortDay,
+                                color = if (satisfied) c.onAccent else c.inkMuted,
                                 fontFamily = TomoMonoFamily,
                                 fontSize = 10.sp,
                                 maxLines = 1
@@ -798,19 +951,19 @@ private fun QuickBackfillStripCard(
                             when {
                                 satisfied -> Icon(
                                     imageVector = Icons.Outlined.Check,
-                                    contentDescription = "Done",
+                                    contentDescription = stringResource(R.string.detail_status_done),
                                     tint = c.onAccent,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 skipped -> Text(
-                                    text = "REST",
+                                    text = stringResource(R.string.detail_legend_rest),
                                     color = c.inkMuted,
                                     fontFamily = TomoMonoFamily,
                                     fontSize = 9.sp,
                                     maxLines = 1
                                 )
                                 partial -> Text(
-                                    text = "PART",
+                                    text = stringResource(R.string.detail_legend_partial),
                                     color = c.accent,
                                     fontFamily = TomoMonoFamily,
                                     fontSize = 9.sp,
@@ -844,11 +997,13 @@ private data class WeekdayRhythmStat(
 private fun computeWeekdayRhythmStats(
     habit: Habit,
     entriesByDay: Map<Long, HabitEntry>,
-    today: LocalDate
+    today: LocalDate,
+    locale: Locale
 ): List<WeekdayRhythmStat> {
     val endEpoch = today.toEpochDay()
+    val effectiveCreated = ScheduleEvaluator.effectiveCreatedEpochDay(habit, entriesByDay)
     val startEpoch = maxOf(
-        habit.createdDateEpochDay,
+        effectiveCreated,
         today.minusDays(364).toEpochDay()
     )
     val doneCounts = IntArray(7)
@@ -860,7 +1015,7 @@ private fun computeWeekdayRhythmStats(
             val date = LocalDate.ofEpochDay(day)
             val entry = entriesByDay[day]
             if (entry?.status != EntryStatus.SKIPPED) {
-                if (ScheduleEvaluator.isDueOn(habit, date) || entry != null) {
+                if (ScheduleEvaluator.isDueOn(habit, date, effectiveCreated) || entry != null) {
                     val idx = date.dayOfWeek.value - 1
                     totalCounts[idx]++
                     if (ScheduleEvaluator.isDaySatisfied(habit, entry, date)) {
@@ -872,15 +1027,14 @@ private fun computeWeekdayRhythmStats(
         }
     }
 
-    val letters = listOf("M", "T", "W", "T", "F", "S", "S")
     return DayOfWeek.entries.mapIndexed { idx, dow ->
         val total = totalCounts[idx]
         val done = doneCounts[idx]
         val pct = if (total > 0) ((done * 100.0) / total.toDouble()).roundToInt().coerceIn(0, 100) else 0
         WeekdayRhythmStat(
             dayOfWeek = dow,
-            letter = letters[idx],
-            shortName = shortDayName(dow),
+            letter = dow.getDisplayName(TextStyle.NARROW, locale),
+            shortName = dow.getDisplayName(TextStyle.SHORT, locale),
             done = done,
             total = total,
             percent = pct
@@ -895,25 +1049,28 @@ private fun DayOfWeekRhythmCard(stats: List<WeekdayRhythmStat>) {
     val best = activeStats.maxByOrNull { it.percent }
     val weakest = activeStats.minByOrNull { it.percent }
     val subtitle = if (best != null && weakest != null) {
-        "Best ${best.shortName} ${best.percent}% · Weakest ${weakest.shortName} ${weakest.percent}%"
+        stringResource(R.string.detail_weekday_summary, best.shortName, best.percent, weakest.shortName, weakest.percent)
     } else {
-        "Best — 0% · Weakest — 0%"
+        "—"
     }
 
     TomoCard(
         cornerRadius = 12.dp,
         contentPadding = PaddingValues(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {}
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "DAY-OF-WEEK RHYTHM",
+                    text = stringResource(R.string.detail_weekday_title).uppercase(),
                     color = c.inkMuted,
                     fontFamily = TomoMonoFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Text(
                     text = subtitle,
@@ -991,8 +1148,9 @@ private fun ZoomedBackfillBottomSheet(
     onDismiss: () -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d") }
+    val dateFmt = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     val days = remember(today) {
         (0L until 28L).map { today.minusDays(it) }
     }
@@ -1022,24 +1180,28 @@ private fun ZoomedBackfillBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Edit Last 28 Days",
+                        text = stringResource(R.string.detail_backfill_title),
                         color = c.inkPrimary,
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = habit.name,
+                        text = stringResource(R.string.detail_backfill_subtitle),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.common_close),
                         tint = c.inkPrimary
                     )
                 }
@@ -1056,7 +1218,8 @@ private fun ZoomedBackfillBottomSheet(
             ) {
                 items(
                     items = days,
-                    key = { it.toEpochDay() }
+                    key = { it.toEpochDay() },
+                    contentType = { "backfill_day" }
                 ) { date ->
                     val epochDay = date.toEpochDay()
                     val entry = entriesByDay[epochDay]
@@ -1077,17 +1240,21 @@ private fun ZoomedBackfillBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (date == today) "Today · ${date.format(dateFmt)}" else date.format(dateFmt),
+                                    text = if (date == today) {
+                                        "${stringResource(R.string.today_title)} · ${date.format(dateFmt)}"
+                                    } else {
+                                        date.format(dateFmt)
+                                    },
                                     color = c.inkPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = when {
-                                        isDone -> "Done"
-                                        isSkipped -> "Rest Day"
-                                        entry != null && entry.status == EntryStatus.PARTIAL -> "Partial"
-                                        else -> "Unlogged"
+                                        isDone -> stringResource(R.string.detail_status_done)
+                                        isSkipped -> stringResource(R.string.detail_status_rest)
+                                        entry != null && entry.status == EntryStatus.PARTIAL -> stringResource(R.string.detail_legend_partial)
+                                        else -> "—"
                                     },
                                     color = if (isDone) c.accent else c.inkMuted,
                                     fontFamily = TomoMonoFamily,
@@ -1101,7 +1268,7 @@ private fun ZoomedBackfillBottomSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 BackfillActionButton(
-                                    label = "Done",
+                                    label = stringResource(R.string.detail_status_done),
                                     selected = isDone,
                                     selectedBg = c.accent,
                                     selectedFg = c.onAccent,
@@ -1109,7 +1276,7 @@ private fun ZoomedBackfillBottomSheet(
                                     modifier = Modifier.weight(1f)
                                 )
                                 BackfillActionButton(
-                                    label = "Skip",
+                                    label = stringResource(R.string.detail_status_rest),
                                     selected = isSkipped,
                                     selectedBg = c.inkPrimary,
                                     selectedFg = c.surface,
@@ -1117,7 +1284,7 @@ private fun ZoomedBackfillBottomSheet(
                                     modifier = Modifier.weight(1f)
                                 )
                                 BackfillActionButton(
-                                    label = "Clear",
+                                    label = stringResource(R.string.detail_status_clear),
                                     selected = isCleared,
                                     selectedBg = c.surface,
                                     selectedFg = c.inkMuted,
@@ -1165,16 +1332,6 @@ private fun BackfillActionButton(
     }
 }
 
-private fun shortDayName(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
-    DayOfWeek.MONDAY -> "Mon"
-    DayOfWeek.TUESDAY -> "Tue"
-    DayOfWeek.WEDNESDAY -> "Wed"
-    DayOfWeek.THURSDAY -> "Thu"
-    DayOfWeek.FRIDAY -> "Fri"
-    DayOfWeek.SATURDAY -> "Sat"
-    DayOfWeek.SUNDAY -> "Sun"
-}
-
 @Composable
 private fun MetricColumn(label: String, value: String) {
     val c = TomoThemeTokens.colors
@@ -1198,19 +1355,25 @@ private fun MetricColumn(label: String, value: String) {
 private fun Habit16WeekHeatmap(
     habit: Habit,
     entriesByDay: Map<Long, HabitEntry>,
-    today: LocalDate
+    today: LocalDate,
+    contentDesc: String
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val currentWeekMonday = remember(today) {
         today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
     val startMonday = remember(currentWeekMonday) {
         currentWeekMonday.minusWeeks(15)
     }
-    val dayLabels = remember { listOf("M", "T", "W", "T", "F", "S", "S") }
+    val dayLabels = remember(locale) {
+        DayOfWeek.entries.map { it.getDisplayName(TextStyle.NARROW, locale) }
+    }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = contentDesc },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1308,13 +1471,14 @@ private fun HeatmapLegendDot(
 @Composable
 private fun RecentEntryRow(habit: Habit, entry: HabitEntry) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val date = remember(entry.epochDay) { LocalDate.ofEpochDay(entry.epochDay) }
-    val fmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d") }
+    val fmt = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     val statusText = when (entry.status) {
-        EntryStatus.DONE -> "Done"
-        EntryStatus.PARTIAL -> "Partial"
-        EntryStatus.SKIPPED -> "Rest Day"
-        EntryStatus.MISSED -> "Missed"
+        EntryStatus.DONE -> stringResource(R.string.detail_status_done)
+        EntryStatus.PARTIAL -> stringResource(R.string.detail_legend_partial)
+        EntryStatus.SKIPPED -> stringResource(R.string.detail_status_rest)
+        EntryStatus.MISSED -> stringResource(R.string.detail_legend_none)
     }
     val valueText = if (entry.value > 0.0 && habit.targetValue > 1.0) {
         val v = if (entry.value % 1.0 == 0.0) entry.value.roundToInt().toString() else entry.value.toString()
@@ -1380,12 +1544,20 @@ private fun RecentEntryRow(habit: Habit, entry: HabitEntry) {
 @Composable
 private fun RecentFocusSessionRow(session: FocusSession) {
     val c = TomoThemeTokens.colors
-    val dateFmt = remember { DateTimeFormatter.ofPattern("MMM d · HH:mm") }
-    val timeLabel = remember(session.endTimeMillis) {
+    val context = LocalContext.current
+    val locale = Locale.getDefault()
+    val dateFmt = remember(locale) { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale) }
+    val timeLabel = remember(session.endTimeMillis, dateFmt) {
         Instant.ofEpochMilli(session.endTimeMillis)
             .atZone(ZoneId.systemDefault())
             .format(dateFmt)
     }
+    val modeLabel = if (session.mode.name == "POMODORO") {
+        stringResource(R.string.focus_mode_pomodoro)
+    } else {
+        stringResource(R.string.focus_mode_stopwatch)
+    }
+    val durLabel = FocusTimerService.formatDurationLocalized(context, session.durationMinutes)
 
     TomoCard(
         recessed = true,
@@ -1400,7 +1572,7 @@ private fun RecentFocusSessionRow(session: FocusSession) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "${session.mode.name.lowercase().replaceFirstChar { it.uppercase() }} · ${session.durationMinutes}m",
+                    text = "$modeLabel · $durLabel",
                     color = c.inkPrimary,
                     fontFamily = TomoMonoFamily,
                     fontSize = 12.sp,
@@ -1415,433 +1587,12 @@ private fun RecentFocusSessionRow(session: FocusSession) {
             }
             if (session.autoLoggedHabit) {
                 Text(
-                    text = "Auto-logged ✓",
+                    text = stringResource(R.string.detail_auto_logged),
                     color = c.accent,
                     fontFamily = TomoMonoFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun FocusSessionScreen(
-    habit: Habit,
-    freeGap: FreeGapWindow?,
-    onBack: () -> Unit,
-    onCompleteSession: (FocusSession) -> Unit,
-    initialMinutes: Int = 25
-) {
-    val c = TomoThemeTokens.colors
-    var mode by rememberSaveable { mutableStateOf(FocusMode.POMODORO) }
-    var targetMinutes by rememberSaveable { mutableIntStateOf(initialMinutes.coerceIn(1, 180)) }
-    var elapsedSeconds by rememberSaveable { mutableIntStateOf(0) }
-    var isRunning by rememberSaveable { mutableStateOf(false) }
-    var sessionStartMillis by rememberSaveable { mutableLongStateOf(0L) }
-    var completedDispatched by rememberSaveable { mutableStateOf(false) }
-
-    val targetSeconds = targetMinutes * 60
-
-    fun finishAndLog() {
-        if (completedDispatched) return
-        completedDispatched = true
-        isRunning = false
-        val endMillis = System.currentTimeMillis()
-        val startMillis = if (sessionStartMillis > 0L) sessionStartMillis else endMillis - (elapsedSeconds * 1000L)
-        val loggedMinutes = when (mode) {
-            FocusMode.POMODORO -> {
-                val mins = (elapsedSeconds / 60.0).roundToInt()
-                if (elapsedSeconds >= targetSeconds) targetMinutes else mins.coerceAtLeast(1)
-            }
-            FocusMode.STOPWATCH -> (elapsedSeconds / 60.0).roundToInt().coerceAtLeast(1)
-        }
-        onCompleteSession(
-            FocusSession(
-                habitId = habit.id,
-                habitName = habit.name,
-                mode = mode,
-                startTimeMillis = startMillis,
-                endTimeMillis = endMillis,
-                durationMinutes = loggedMinutes,
-                autoLoggedHabit = true,
-                note = "Focus session (${loggedMinutes}m)"
-            )
-        )
-    }
-
-    LaunchedEffect(isRunning, mode, targetSeconds) {
-        while (isRunning) {
-            delay(1000L)
-            elapsedSeconds++
-            if (mode == FocusMode.POMODORO && elapsedSeconds >= targetSeconds) {
-                finishAndLog()
-            }
-        }
-    }
-
-    val remainingSeconds = (targetSeconds - elapsedSeconds).coerceAtLeast(0)
-    val displaySeconds = if (mode == FocusMode.POMODORO) remainingSeconds else elapsedSeconds
-    val displayMinutes = displaySeconds / 60
-    val displaySecRemainder = displaySeconds % 60
-    val timeText = "%02d:%02d".format(displayMinutes, displaySecRemainder)
-
-    val progressFraction = when (mode) {
-        FocusMode.POMODORO -> {
-            if (targetSeconds <= 0) 0f
-            else (elapsedSeconds.toFloat() / targetSeconds.toFloat()).coerceIn(0f, 1f)
-        }
-        FocusMode.STOPWATCH -> ((elapsedSeconds % 3600) / 3600f).coerceIn(0f, 1f)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.canvas)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        // Top header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        tint = c.inkPrimary
-                    )
-                }
-                HabitIconView(
-                    iconKey = habit.iconKey,
-                    contentDescription = null,
-                    tint = c.inkPrimary,
-                    size = 18.dp
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = habit.name,
-                    color = c.inkPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (freeGap != null && freeGap.durationMinutes >= 10) {
-                Surface(
-                    shape = CircleShape,
-                    color = c.recessed,
-                    border = BorderStroke(1.dp, c.hairline),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp
-                ) {
-                    Text(
-                        text = "${freeGap.durationMinutes}m gap",
-                        color = c.accent,
-                        fontFamily = TomoMonoFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
-
-        // Pomodoro | Stopwatch segmented switch
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.recessed)
-                .border(1.dp, c.hairline, RoundedCornerShape(10.dp))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            listOf(FocusMode.POMODORO to "Pomodoro", FocusMode.STOPWATCH to "Stopwatch").forEach { (m, label) ->
-                val selected = mode == m
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) c.surface else Color.Transparent)
-                        .border(
-                            width = if (selected) 1.dp else 0.dp,
-                            color = if (selected) c.hairline else Color.Transparent,
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .clickable {
-                            if (mode != m) {
-                                mode = m
-                                isRunning = false
-                                elapsedSeconds = 0
-                                sessionStartMillis = 0L
-                                completedDispatched = false
-                            }
-                        }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) c.inkPrimary else c.inkMuted,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        // Braun-inspired Circular Timer Dial (60 ticks + Vermilion arc + JetBrains Mono countdown)
-        Box(
-            modifier = Modifier.size(264.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val tickMuted = c.hairline
-            val tickActive = c.inkMuted
-            val ringTrack = c.recessed
-            val accentColor = c.accent
-            val surfaceBg = c.surface
-
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val diameter = size.minDimension
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val outerRadius = diameter / 2f - 8.dp.toPx()
-
-                // Inner calm dial plate
-                drawCircle(
-                    color = surfaceBg,
-                    radius = outerRadius - 14.dp.toPx(),
-                    center = center
-                )
-                drawCircle(
-                    color = tickMuted,
-                    radius = outerRadius - 14.dp.toPx(),
-                    center = center,
-                    style = Stroke(width = 1.dp.toPx())
-                )
-
-                // 60 industrial dial ticks
-                for (i in 0 until 60) {
-                    val angleRad = ((i * 6.0) - 90.0) * PI / 180.0
-                    val isCardinal = i % 5 == 0
-                    val tickInner = outerRadius - (if (isCardinal) 11.dp.toPx() else 6.dp.toPx())
-                    val tickOuter = outerRadius
-                    val start = Offset(
-                        x = center.x + (tickInner * cos(angleRad)).toFloat(),
-                        y = center.y + (tickInner * sin(angleRad)).toFloat()
-                    )
-                    val end = Offset(
-                        x = center.x + (tickOuter * cos(angleRad)).toFloat(),
-                        y = center.y + (tickOuter * sin(angleRad)).toFloat()
-                    )
-                    drawLine(
-                        color = if (isCardinal) tickActive else tickMuted,
-                        start = start,
-                        end = end,
-                        strokeWidth = if (isCardinal) 1.75.dp.toPx() else 1.dp.toPx(),
-                        cap = StrokeCap.Butt
-                    )
-                }
-
-                // Arc track
-                val arcRadius = outerRadius - 22.dp.toPx()
-                val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
-                val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
-                val strokeWidth = 5.dp.toPx()
-
-                drawArc(
-                    color = ringTrack,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-                )
-
-                if (progressFraction > 0f) {
-                    drawArc(
-                        color = accentColor,
-                        startAngle = -90f,
-                        sweepAngle = 360f * progressFraction,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                    )
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (mode == FocusMode.POMODORO) "POMODORO" else "STOPWATCH",
-                    color = c.inkMuted,
-                    fontFamily = TomoMonoFamily,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.2.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = timeText,
-                    color = c.inkPrimary,
-                    fontFamily = TomoMonoFamily,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Auto-logs ${habit.name}",
-                    color = c.inkMuted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        // 15m / 25m / 45m / 60m Presets
-        if (mode == FocusMode.POMODORO) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(15, 25, 45, 60).forEach { mins ->
-                    val selected = targetMinutes == mins
-                    Surface(
-                        onClick = {
-                            targetMinutes = mins
-                            isRunning = false
-                            elapsedSeconds = 0
-                            sessionStartMillis = 0L
-                            completedDispatched = false
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) c.inkPrimary else c.surface,
-                        border = BorderStroke(1.dp, if (selected) c.inkPrimary else c.hairline),
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "${mins}m",
-                                color = if (selected) c.surface else c.inkPrimary,
-                                fontFamily = TomoMonoFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Controls: Reset | Start/Pause | Finish & Log ✓
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                onClick = {
-                    isRunning = false
-                    elapsedSeconds = 0
-                    sessionStartMillis = 0L
-                    completedDispatched = false
-                },
-                shape = CircleShape,
-                color = c.surface,
-                border = BorderStroke(1.dp, c.hairline),
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier.size(50.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Reset",
-                        tint = c.inkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Button(
-                onClick = {
-                    if (!isRunning && sessionStartMillis == 0L) {
-                        sessionStartMillis = System.currentTimeMillis()
-                    }
-                    isRunning = !isRunning
-                },
-                shape = CircleShape,
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = c.accent,
-                    contentColor = c.onAccent
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-            ) {
-                Icon(
-                    imageVector = if (isRunning) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (isRunning) "Pause" else if (elapsedSeconds > 0) "Resume" else "Start",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Surface(
-                onClick = { finishAndLog() },
-                shape = CircleShape,
-                color = c.surface,
-                border = BorderStroke(1.dp, c.accent),
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Check,
-                        contentDescription = null,
-                        tint = c.accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Finish & Log",
-                        color = c.accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
             }
         }
     }

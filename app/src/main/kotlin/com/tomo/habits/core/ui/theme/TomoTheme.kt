@@ -1,5 +1,8 @@
 package com.tomo.habits.core.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -10,13 +13,18 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import com.tomo.habits.R
 import com.tomo.habits.core.domain.ThemeMode
 
 @Immutable
@@ -39,8 +47,8 @@ val TomoLightColors = TomoColors(
     hairline = Color(0xFFD5D9E0),
     inkPrimary = Color(0xFF141619),
     inkMuted = Color(0xFF5A606A),
-    accent = Color(0xFFC93B1D), // Swiss Vermilion
-    onAccent = Color(0xFFFFFFFF),
+    accent = Color(0xFFC93B1D), // Swiss Vermilion (>= 5.4:1 on #FAFAFB)
+    onAccent = Color(0xFFFAFAFB),
     isDark = false
 )
 
@@ -48,33 +56,42 @@ val TomoDarkColors = TomoColors(
     canvas = Color(0xFF121417),   // Calibrated Obsidian Slate (never pure black)
     recessed = Color(0xFF1B1E23),
     surface = Color(0xFF22262C),
-    hairline = Color(0xFF2E343D),
+    hairline = Color(0xFF363D48), // Raised crisp 1dp hairline for dark legibility
     inkPrimary = Color(0xFFF1F3F5),
-    inkMuted = Color(0xFF9AA2AE),
-    accent = Color(0xFFF26444),   // Signal Vermilion
+    inkMuted = Color(0xFF9AA2AE), // >= 6.1:1 on #121417, >= 5.2:1 on #22262C
+    accent = Color(0xFFF26444),   // Signal Vermilion (>= 6.3:1 on #121417)
     onAccent = Color(0xFF121417),
     isDark = true
 )
 
 val LocalTomoColors = staticCompositionLocalOf { TomoLightColors }
 
-val TomoMonoFamily = FontFamily.Monospace
-val TomoSansFamily = FontFamily.SansSerif
+val TomoSansFamily = FontFamily(
+    Font(R.font.geist_regular, FontWeight.Normal),
+    Font(R.font.geist_semibold, FontWeight.Medium),
+    Font(R.font.geist_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_bold, FontWeight.Bold)
+)
+
+val TomoMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono_medium, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+    Font(R.font.jetbrains_mono_medium, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Bold)
+)
 
 val TomoTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = TomoSansFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.5).sp
+        lineHeight = 34.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = TomoSansFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.3).sp
+        lineHeight = 28.sp
     ),
     titleLarge = TextStyle(
         fontFamily = TomoSansFamily,
@@ -100,13 +117,14 @@ val TomoTypography = Typography(
         fontSize = 13.sp,
         lineHeight = 18.sp
     ),
+    // Primary/secondary CTA button label uses Geist Sans (never monospace!)
     labelLarge = TextStyle(
-        fontFamily = TomoMonoFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        fontFeatureSettings = "tnum"
+        fontFamily = TomoSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
     ),
+    // Tabular counters, timestamps, and compact tags use JetBrains Mono + tnum
     labelMedium = TextStyle(
         fontFamily = TomoMonoFamily,
         fontWeight = FontWeight.Medium,
@@ -142,6 +160,20 @@ fun TomoTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val colors = if (isDark) TomoDarkColors else TomoLightColors
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val activity = view.context.findActivity()
+            if (activity != null) {
+                val window = activity.window
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
+            }
+        }
+    }
+
     val m3Scheme = if (isDark) {
         darkColorScheme(
             primary = colors.accent,
@@ -178,6 +210,12 @@ fun TomoTheme(
             content = content
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 object TomoThemeTokens {

@@ -1,5 +1,6 @@
-import { sealToken, unsealToken, verifyPkceS256 } from "./crypto";
+import { sealToken, timingSafeStringEqual, toBase64Url, unsealToken, verifyPkceS256 } from "./crypto";
 import { handleMcpPost } from "./mcp";
+import { createOAuthStateStore } from "./state";
 import { createUserSupabaseStore, refreshSupabaseSession, signInWithSupabase } from "./supabase";
 import type { WorkerEnv } from "./types";
 import {
@@ -15,6 +16,7 @@ const AUTH_CODE_TTL_SEC = 5 * 60; // 5 minutes to exchange authorization code
 const ACCESS_TOKEN_TTL_SEC = 60 * 60; // 1 hour
 const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
 const DEFAULT_SCOPES = "tomo:read tomo:write";
+const CSRF_COOKIE_NAME = "tomo_oauth_tx";
 
 interface RegisteredClientPayload extends Record<string, unknown> {
   clientName: string;
@@ -29,9 +31,11 @@ interface AuthTransactionPayload extends Record<string, unknown> {
   codeChallenge: string;
   scope: string;
   resource: string;
+  csrfNonce: string;
 }
 
 interface AuthCodePayload extends Record<string, unknown> {
+  jti: string;
   uid: string;
   email: string;
   sbAccess: string;
@@ -48,6 +52,8 @@ interface AccessTokenPayload extends Record<string, unknown> {
   email: string;
   sbAccess: string;
   sbRefresh: string;
+  sid: string;
+  clientId: string;
   scope: string;
 }
 
@@ -55,8 +61,32 @@ interface RefreshTokenPayload extends Record<string, unknown> {
   uid: string;
   email: string;
   sbRefresh: string;
+  sid: string;
   clientId: string;
   scope: string;
+}
+
+function randomNonce(bytes = 18): string {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return toBase64Url(buf);
+}
+
+function parseCookieHeader(cookieHeader: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+function buildCsrfCookie(nonce: string, maxAgeSec: number): string {
+  return `${CSRF_COOKIE_NAME}=${nonce}; Path=/authorize; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
 
 function corsHeaders(): Record<string, string> {
@@ -103,16 +133,6 @@ function isSafeRedirectUri(raw: string): boolean {
   }
   // Allow native desktop/mobile custom schemes used by AI tools (e.g. cursor://, vscode://, antigravity://, claude://)
   return /^[a-z][a-z0-9+.-]{1,30}:$/.test(proto);
-}
-
-function friendlyClientName(clientId: string): string {
-  try {
-    const u = new URL(clientId);
-    if (u.protocol === "https:" || u.protocol === "http:") return u.hostname;
-  } catch {
-    // Plain client ID string
-  }
-  return clientId.slice(0, 48) || "AI Assistant";
 }
 
 function unauthorizedMcpResponse(origin: string, detail?: string): Response {
@@ -206,37 +226,49 @@ async function handleAuthorizeGet(request: Request, env: WorkerEnv): Promise<Res
     );
   }
 
-  let clientName = friendlyClientName(clientId);
-  if (clientId.startsWith("tomo_cli_")) {
-    const reg = await unsealToken<RegisteredClientPayload>(env.TOMO_OAUTH_SECRET, "client", clientId);
-    if (!reg) {
-      return htmlResponse(renderErrorPage("Unknown Client", "Client registration token is invalid."), 400);
-    }
-    if (!reg.redirectUris.includes(redirectUri)) {
-      return htmlResponse(
-        renderErrorPage("Redirect URI Mismatch", "The redirect_uri does not match this client's registered URIs."),
-        400
-      );
-    }
-    clientName = reg.clientName;
+  // Strictly enforce registered Dynamic Client Registration (tomo_cli_*) clients to block open redirects.
+  if (!clientId.startsWith("tomo_cli_")) {
+    return htmlResponse(
+      renderErrorPage(
+        "Unregistered Client",
+        "This AI client is not registered. Register via /register (RFC 7591) before authorizing."
+      ),
+      400
+    );
   }
 
+  const reg = await unsealToken<RegisteredClientPayload>(env.TOMO_OAUTH_SECRET, "client", clientId);
+  if (!reg) {
+    return htmlResponse(renderErrorPage("Unknown Client", "Client registration token is invalid."), 400);
+  }
+  if (!reg.redirectUris.includes(redirectUri)) {
+    return htmlResponse(
+      renderErrorPage("Redirect URI Mismatch", "The redirect_uri does not match this client's registered URIs."),
+      400
+    );
+  }
+
+  const csrfNonce = randomNonce(18);
   const txToken = await sealToken<AuthTransactionPayload>(
     env.TOMO_OAUTH_SECRET,
     "tx",
     {
       clientId,
-      clientName,
+      clientName: reg.clientName,
       redirectUri,
       state,
       codeChallenge,
       scope,
-      resource
+      resource,
+      csrfNonce
     },
     AUTH_TX_TTL_SEC
   );
 
-  return htmlResponse(renderSignInPage({ clientName, txToken }), 200);
+  const res = htmlResponse(renderSignInPage({ clientName: reg.clientName, txToken }), 200);
+  const headers = new Headers(res.headers);
+  headers.set("Set-Cookie", buildCsrfCookie(csrfNonce, AUTH_TX_TTL_SEC));
+  return new Response(res.body, { status: res.status, headers });
 }
 
 async function handleAuthorizePost(request: Request, env: WorkerEnv): Promise<Response> {
@@ -259,6 +291,19 @@ async function handleAuthorizePost(request: Request, env: WorkerEnv): Promise<Re
     );
   }
 
+  // Enforce CSRF double-submit binding between txToken and HttpOnly; Secure; SameSite=Lax cookie.
+  const cookies = parseCookieHeader(request.headers.get("Cookie"));
+  const cookieNonce = cookies[CSRF_COOKIE_NAME] ?? "";
+  if (!cookieNonce || !tx.csrfNonce || !(await timingSafeStringEqual(cookieNonce, tx.csrfNonce))) {
+    return htmlResponse(
+      renderErrorPage(
+        "Security Check Failed",
+        "Sign-in session cookie is missing or mismatched. Return to your AI tool and click Connect again."
+      ),
+      403
+    );
+  }
+
   if (!email || !password) {
     return htmlResponse(
       renderSignInPage({
@@ -277,6 +322,7 @@ async function handleAuthorizePost(request: Request, env: WorkerEnv): Promise<Re
       env.TOMO_OAUTH_SECRET,
       "code",
       {
+        jti: randomNonce(16),
         uid: session.userId,
         email: session.email,
         sbAccess: session.accessToken,
@@ -301,7 +347,8 @@ async function handleAuthorizePost(request: Request, env: WorkerEnv): Promise<Re
       headers: {
         Location: target.toString(),
         "Cache-Control": "no-store",
-        "Referrer-Policy": "no-referrer"
+        "Referrer-Policy": "no-referrer",
+        "Set-Cookie": buildCsrfCookie("", 0)
       }
     });
   } catch (err) {
@@ -361,6 +408,7 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
     return oauthError("invalid_request", "Could not parse token request body.");
   }
 
+  const stateStore = createOAuthStateStore(env);
   const grantType = params.grant_type ?? "";
 
   if (grantType === "authorization_code") {
@@ -369,8 +417,11 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
     const redirectUri = params.redirect_uri ?? "";
     const clientId = params.client_id ?? "";
 
-    if (!code || !codeVerifier) {
-      return oauthError("invalid_request", '"code" and "code_verifier" are required.');
+    if (!code || !codeVerifier || !clientId || !redirectUri) {
+      return oauthError(
+        "invalid_request",
+        '"code", "code_verifier", "client_id", and "redirect_uri" are all required.'
+      );
     }
 
     const payload = await unsealToken<AuthCodePayload>(env.TOMO_OAUTH_SECRET, "code", code);
@@ -378,10 +429,10 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
       return oauthError("invalid_grant", "Authorization code is invalid or expired.");
     }
 
-    if (clientId && clientId !== payload.clientId) {
+    if (clientId !== payload.clientId) {
       return oauthError("invalid_grant", "client_id does not match authorization code.");
     }
-    if (redirectUri && redirectUri !== payload.redirectUri) {
+    if (redirectUri !== payload.redirectUri) {
       return oauthError("invalid_grant", "redirect_uri does not match authorization code.");
     }
 
@@ -389,6 +440,27 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
     if (!pkceOk) {
       return oauthError("invalid_grant", "PKCE code_verifier verification failed.");
     }
+
+    // Enforce single-use authorization codes via jti replay store (KV or in-memory fallback).
+    const firstUse = await stateStore.consumeAuthCodeOnce(payload.jti, AUTH_CODE_TTL_SEC + 60);
+    if (!firstUse) {
+      return oauthError("invalid_grant", "Authorization code has already been used.");
+    }
+
+    const sid = randomNonce(18);
+    await stateStore.putSessionRefresh(
+      sid,
+      {
+        uid: payload.uid,
+        email: payload.email,
+        sbRefresh: payload.sbRefresh,
+        clientId: payload.clientId
+      },
+      REFRESH_TOKEN_TTL_SEC
+    );
+
+    // When persistent KV is bound, never embed sbRefresh inside access/refresh tokens.
+    const embedRefresh = stateStore.isPersistentKv ? "" : payload.sbRefresh;
 
     const [accessToken, refreshToken] = await Promise.all([
       sealToken<AccessTokenPayload>(
@@ -398,7 +470,9 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
           uid: payload.uid,
           email: payload.email,
           sbAccess: payload.sbAccess,
-          sbRefresh: payload.sbRefresh,
+          sbRefresh: embedRefresh,
+          sid,
+          clientId: payload.clientId,
           scope: payload.scope
         },
         ACCESS_TOKEN_TTL_SEC
@@ -409,7 +483,8 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
         {
           uid: payload.uid,
           email: payload.email,
-          sbRefresh: payload.sbRefresh,
+          sbRefresh: embedRefresh,
+          sid,
           clientId: payload.clientId,
           scope: payload.scope
         },
@@ -429,20 +504,39 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
   if (grantType === "refresh_token") {
     const rawRefresh = params.refresh_token ?? "";
     const clientId = params.client_id ?? "";
-    if (!rawRefresh) {
-      return oauthError("invalid_request", '"refresh_token" is required.');
+    if (!rawRefresh || !clientId) {
+      return oauthError("invalid_request", '"refresh_token" and "client_id" are required.');
     }
 
     const payload = await unsealToken<RefreshTokenPayload>(env.TOMO_OAUTH_SECRET, "refresh", rawRefresh);
     if (!payload) {
       return oauthError("invalid_grant", "Refresh token is invalid or expired.");
     }
-    if (clientId && clientId !== payload.clientId) {
+    if (clientId !== payload.clientId) {
       return oauthError("invalid_grant", "client_id does not match refresh token.");
     }
 
+    const storedSession = payload.sid ? await stateStore.getSessionRefresh(payload.sid) : null;
+    const activeSbRefresh = storedSession?.sbRefresh || payload.sbRefresh;
+    if (!activeSbRefresh) {
+      return oauthError("invalid_grant", "Refresh session expired. Please reconnect and sign in again.");
+    }
+
     try {
-      const refreshed = await refreshSupabaseSession(env, payload.sbRefresh, request.signal);
+      const refreshed = await refreshSupabaseSession(env, activeSbRefresh, request.signal);
+      const nextSid = payload.sid || randomNonce(18);
+      await stateStore.putSessionRefresh(
+        nextSid,
+        {
+          uid: refreshed.userId,
+          email: refreshed.email || payload.email,
+          sbRefresh: refreshed.refreshToken,
+          clientId: payload.clientId
+        },
+        REFRESH_TOKEN_TTL_SEC
+      );
+
+      const embedRefresh = stateStore.isPersistentKv ? "" : refreshed.refreshToken;
       const [accessToken, nextRefresh] = await Promise.all([
         sealToken<AccessTokenPayload>(
           env.TOMO_OAUTH_SECRET,
@@ -451,7 +545,9 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
             uid: refreshed.userId,
             email: refreshed.email || payload.email,
             sbAccess: refreshed.accessToken,
-            sbRefresh: refreshed.refreshToken,
+            sbRefresh: embedRefresh,
+            sid: nextSid,
+            clientId: payload.clientId,
             scope: payload.scope
           },
           ACCESS_TOKEN_TTL_SEC
@@ -462,7 +558,8 @@ async function handleToken(request: Request, env: WorkerEnv): Promise<Response> 
           {
             uid: refreshed.userId,
             email: refreshed.email || payload.email,
-            sbRefresh: refreshed.refreshToken,
+            sbRefresh: embedRefresh,
+            sid: nextSid,
             clientId: payload.clientId,
             scope: payload.scope
           },
@@ -514,7 +611,7 @@ export default {
         return htmlResponse(renderLandingPage(origin), 200);
       }
       if (method === "GET" && path === "/health") {
-        return jsonResponse({ status: "ok", service: "tomo-mcp-remote", version: "1.1.1" });
+        return jsonResponse({ status: "ok", service: "tomo-mcp-remote", version: "1.2.0" });
       }
       if (method === "GET" && path === "/connected") {
         return htmlResponse(renderConnectedPage("your Tomo account"), 200);
@@ -535,7 +632,7 @@ export default {
         });
       }
 
-      // RFC 8414 Authorization Server Metadata
+      // RFC 8414 Authorization Server Metadata (strictly DCR clients only)
       if (
         method === "GET" &&
         (path === "/.well-known/oauth-authorization-server" ||
@@ -551,8 +648,7 @@ export default {
           grant_types_supported: ["authorization_code", "refresh_token"],
           token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
           code_challenge_methods_supported: ["S256"],
-          scopes_supported: ["tomo:read", "tomo:write"],
-          client_id_metadata_document_supported: true
+          scopes_supported: ["tomo:read", "tomo:write"]
         });
       }
 
@@ -592,12 +688,36 @@ export default {
         }
 
         if (method === "POST") {
-          const store = createUserSupabaseStore(env, {
-            userId: authPayload.uid,
-            email: authPayload.email,
-            accessToken: authPayload.sbAccess,
-            refreshToken: authPayload.sbRefresh
-          });
+          const stateStore = createOAuthStateStore(env);
+          const store = createUserSupabaseStore(
+            env,
+            {
+              userId: authPayload.uid,
+              email: authPayload.email,
+              accessToken: authPayload.sbAccess,
+              refreshToken: authPayload.sbRefresh
+            },
+            {
+              loadRefreshToken: async () => {
+                if (!authPayload.sid) return authPayload.sbRefresh;
+                const saved = await stateStore.getSessionRefresh(authPayload.sid);
+                return saved?.sbRefresh ?? authPayload.sbRefresh;
+              },
+              onSessionRefreshed: async (nextSession) => {
+                if (!authPayload.sid) return;
+                await stateStore.putSessionRefresh(
+                  authPayload.sid,
+                  {
+                    uid: nextSession.userId,
+                    email: nextSession.email || authPayload.email,
+                    sbRefresh: nextSession.refreshToken,
+                    clientId: authPayload.clientId
+                  },
+                  REFRESH_TOKEN_TTL_SEC
+                );
+              }
+            }
+          );
           return await handleMcpPost(request, store, corsHeaders());
         }
 

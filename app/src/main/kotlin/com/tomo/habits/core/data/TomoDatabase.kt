@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FocusSessionEntity::class
     ],
     version = 2,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class TomoDatabase : RoomDatabase() {
     abstract fun habitDao(): HabitDao

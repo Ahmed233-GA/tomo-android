@@ -4,28 +4,25 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -40,9 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,12 +48,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.tomo.habits.core.cloud.CloudAccountSession
+import com.tomo.habits.core.cloud.SyncResult
+import com.tomo.habits.core.cloud.SyncUiState
 import com.tomo.habits.core.data.BackupSerializer
 import com.tomo.habits.core.domain.ActiveFocusState
 import com.tomo.habits.core.domain.AppSettings
@@ -66,15 +71,18 @@ import com.tomo.habits.core.domain.FreeGapScanner
 import com.tomo.habits.core.domain.Habit
 import com.tomo.habits.core.domain.HabitLogType
 import com.tomo.habits.core.domain.HabitReminder
-import com.tomo.habits.core.domain.NotificationMode
 import com.tomo.habits.core.domain.ScheduleType
+import com.tomo.habits.core.domain.TabBackStack
+import com.tomo.habits.core.domain.TomoNavBackStack
 import com.tomo.habits.core.ui.components.TomoIcon4Emblem
 import com.tomo.habits.core.ui.components.TomoPrimaryPillButton
+import com.tomo.habits.core.ui.components.TomoUiIcons
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
 import com.tomo.habits.core.ui.theme.TomoTheme
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
 import com.tomo.habits.feature.calendar.CalendarScreen
 import com.tomo.habits.feature.calendar.DeviceCalendar
+import com.tomo.habits.feature.calendar.ManageCalendarsSheet
 import com.tomo.habits.feature.detail.HabitDetailScreen
 import com.tomo.habits.feature.focus.ActiveFocusMiniBar
 import com.tomo.habits.feature.focus.FocusStatsCalculator
@@ -82,59 +90,107 @@ import com.tomo.habits.feature.focus.FocusTimerService
 import com.tomo.habits.feature.focus.FocusWorkspaceScreen
 import com.tomo.habits.feature.onboarding.OnboardingTourScreen
 import com.tomo.habits.feature.onboarding.WelcomeSignInScreen
+import com.tomo.habits.feature.reminders.NotificationChannels
 import com.tomo.habits.feature.reminders.NotificationHealthChecker
 import com.tomo.habits.feature.reminders.ReminderAlarmReceiver
 import com.tomo.habits.feature.reminders.ReminderOverlayActivity
 import com.tomo.habits.feature.settings.AppUpdateInfo
-import com.tomo.habits.feature.settings.AppUpdateManager
+import com.tomo.habits.feature.settings.FlavorUpdateBridge
+import com.tomo.habits.feature.settings.SettingsCategory
 import com.tomo.habits.feature.settings.SettingsScreen
 import com.tomo.habits.feature.today.CreateEditHabitSheet
 import com.tomo.habits.feature.today.TodayScreen
 import com.tomo.habits.widget.EXTRA_OPEN_QUICK_FOCUS
 import com.tomo.habits.widget.refreshTomoWidgets
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class TomoTab(val label: String, val icon: ImageVector) {
-    TODAY("Today", Icons.Outlined.CheckCircle),
-    CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
-    SETTINGS("Settings", Icons.Outlined.Settings)
+enum class TomoTab(val labelRes: Int) {
+    TODAY(R.string.nav_today),
+    CALENDAR(R.string.nav_calendar),
+    SETTINGS(R.string.nav_settings)
 }
 
-class MainActivity : ComponentActivity() {
+private data class InitialAppBootstrap(
+    val settings: AppSettings,
+    val cloudSession: CloudAccountSession,
+    val habits: List<Habit>
+)
 
+class MainActivity : AppCompatActivity() {
+
+    @Volatile
+    private var isInitialStateLoaded: Boolean = false
+    private var initialBootstrap by mutableStateOf<InitialAppBootstrap?>(null)
     private var deepLinkFocusHabitId by mutableStateOf<Long?>(null)
     private var deepLinkFocusMinutes by mutableIntStateOf(25)
     private var deepLinkOpenQuickFocus by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { !isInitialStateLoaded }
+
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         consumeFocusDeepLink(intent)
 
         val container = (application as TomoApplication).container
 
-        setContent {
-            val settings by container.settingsRepository.settingsFlow.collectAsState(initial = AppSettings())
-            val cloudSession by container.settingsRepository.cloudSessionFlow.collectAsState(initial = CloudAccountSession())
+        lifecycleScope.launch {
+            val loadedSettings = container.settingsRepository.settingsFlow.first()
+            val loadedSession = container.settingsRepository.cloudSessionFlow.first()
+            val loadedHabits = if (loadedSettings.hasCompletedOnboarding) {
+                container.habitRepository.observeAllHabits().first()
+            } else {
+                emptyList()
+            }
+            initialBootstrap = InitialAppBootstrap(
+                settings = loadedSettings,
+                cloudSession = loadedSession,
+                habits = loadedHabits
+            )
+            isInitialStateLoaded = true
+        }
 
-            TomoTheme(themeMode = settings.themeMode) {
-                TomoRootScreen(
-                    container = container,
-                    settings = settings,
-                    cloudSession = cloudSession,
-                    focusDeepLinkHabitId = deepLinkFocusHabitId,
-                    focusDeepLinkMinutes = deepLinkFocusMinutes,
-                    openQuickFocusDeepLink = deepLinkOpenQuickFocus,
-                    onConsumeFocusDeepLink = {
-                        deepLinkFocusHabitId = null
-                        deepLinkOpenQuickFocus = false
-                    }
-                )
+        setContent {
+            val boot = initialBootstrap
+            if (boot != null) {
+                val settings by container.settingsRepository.settingsFlow
+                    .collectAsStateWithLifecycle(initialValue = boot.settings)
+                val cloudSession by container.settingsRepository.cloudSessionFlow
+                    .collectAsStateWithLifecycle(initialValue = boot.cloudSession)
+                val habits by container.habitRepository.observeAllHabits()
+                    .collectAsStateWithLifecycle(initialValue = boot.habits)
+
+                TomoTheme(themeMode = settings.themeMode) {
+                    TomoRootScreen(
+                        container = container,
+                        settings = settings,
+                        cloudSession = cloudSession,
+                        habits = habits,
+                        isHabitsLoaded = true,
+                        focusDeepLinkHabitId = deepLinkFocusHabitId,
+                        focusDeepLinkMinutes = deepLinkFocusMinutes,
+                        openQuickFocusDeepLink = deepLinkOpenQuickFocus,
+                        onConsumeFocusDeepLink = {
+                            deepLinkFocusHabitId = null
+                            deepLinkOpenQuickFocus = false
+                        }
+                    )
+                }
+            } else {
+                // Keep a matching flat monochrome background behind the splash screen exit frame
+                TomoTheme {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(TomoThemeTokens.colors.canvas)
+                    )
+                }
             }
         }
     }
@@ -162,6 +218,8 @@ private fun TomoRootScreen(
     container: TomoAppContainer,
     settings: AppSettings,
     cloudSession: CloudAccountSession,
+    habits: List<Habit>,
+    isHabitsLoaded: Boolean,
     focusDeepLinkHabitId: Long?,
     focusDeepLinkMinutes: Int,
     openQuickFocusDeepLink: Boolean,
@@ -171,6 +229,8 @@ private fun TomoRootScreen(
     val scope = rememberCoroutineScope()
     val c = TomoThemeTokens.colors
 
+    // Onboarding & Welcome state (preserves tour page when backing from Welcome)
+    var onboardingPage by rememberSaveable { mutableIntStateOf(0) }
     var welcomeStage by rememberSaveable { mutableStateOf(false) }
     var showStandaloneSignIn by rememberSaveable { mutableStateOf(false) }
 
@@ -181,92 +241,37 @@ private fun TomoRootScreen(
     }
 
     if (!settings.hasCompletedOnboarding) {
-        if (!welcomeStage) {
-            OnboardingTourScreen(onFinished = { welcomeStage = true })
+        val navState = TomoNavBackStack.OnboardingNavState(
+            tourPage = onboardingPage,
+            onWelcome = welcomeStage
+        )
+        if (!navState.onWelcome) {
+            OnboardingTourScreen(
+                initialPage = navState.tourPage,
+                onPageChanged = { page -> onboardingPage = page.coerceIn(0, 2) },
+                onSkipToOffline = {
+                    scope.launch {
+                        container.settingsRepository.completeOnboarding(offline = true)
+                        refreshTomoWidgets(context)
+                    }
+                },
+                onFinished = {
+                    val next = navState.advanceToWelcome(onboardingPage)
+                    onboardingPage = next.tourPage
+                    welcomeStage = next.onWelcome
+                }
+            )
         } else {
+            BackHandler(enabled = true) {
+                val prev = navState.backFromWelcome()
+                onboardingPage = prev.tourPage
+                welcomeStage = prev.onWelcome
+            }
             WelcomeSignInScreen(
                 cloudSyncManager = container.cloudSyncManager,
                 settingsRepository = container.settingsRepository,
                 habitRepository = container.habitRepository,
-                onEnteredApp = {
-                    scope.launch { refreshTomoWidgets(context) }
-                }
-            )
-        }
-        return
-    }
-
-    if (showStandaloneSignIn) {
-        WelcomeSignInScreen(
-            cloudSyncManager = container.cloudSyncManager,
-            settingsRepository = container.settingsRepository,
-            habitRepository = container.habitRepository,
-            onEnteredApp = {
-                showStandaloneSignIn = false
-                scope.launch { refreshTomoWidgets(context) }
-            }
-        )
-        return
-    }
-
-    // Main app data streams
-    val habits by container.habitRepository.observeAllHabits().collectAsState(initial = emptyList())
-    val archivedHabits by container.habitRepository.observeArchivedHabits().collectAsState(initial = emptyList())
-    val allEntries by container.habitRepository.observeAllEntries().collectAsState(initial = emptyList())
-    val allReminders by container.habitRepository.observeAllEnabledReminders().collectAsState(initial = emptyList())
-    val focusSessions by container.habitRepository.observeFocusSessions().collectAsState(initial = emptyList())
-    val activeFocusState by container.settingsRepository.activeFocusStateFlow.collectAsState(initial = ActiveFocusState())
-
-    val todayFocusMinutes = remember(focusSessions) {
-        FocusStatsCalculator.todayFocusSummary(focusSessions).totalMinutes
-    }
-
-    val entriesByHabit = remember(allEntries) {
-        allEntries.groupBy { it.habitId }.mapValues { (_, list) -> list.associateBy { it.epochDay } }
-    }
-    val remindersByHabit = remember(allReminders) {
-        allReminders.groupBy { it.habitId }
-    }
-
-    var selectedTab by rememberSaveable { mutableStateOf(TomoTab.TODAY) }
-    var detailHabitId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var showFocusWorkspace by rememberSaveable { mutableStateOf(false) }
-    var focusHabitId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var focusInitialMinutes by rememberSaveable { mutableIntStateOf(25) }
-
-    var showHabitSheet by rememberSaveable { mutableStateOf(false) }
-    var editingHabitId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var editingHabitReminders by remember { mutableStateOf<List<HabitReminder>>(emptyList()) }
-
-    // Calendar & notification permissions/state
-    var hasReadCal by remember { mutableStateOf(container.calendarSyncManager.hasReadPermission()) }
-    var hasWriteCal by remember { mutableStateOf(container.calendarSyncManager.hasWritePermission()) }
-    var canPostNotifications by remember { mutableStateOf(NotificationHealthChecker.isPostNotificationsGranted(context)) }
-    var canExactAlarm by remember { mutableStateOf(NotificationHealthChecker.canScheduleExactAlarms(context)) }
-
-    var deviceCalendars by remember { mutableStateOf<List<DeviceCalendar>>(emptyList()) }
-    var calendarEvents by remember { mutableStateOf<List<CalendarEventBlock>>(emptyList()) }
-    var calendarRefreshTick by remember { mutableIntStateOf(0) }
-
-    var settingsStatusMessage by remember { mutableStateOf<String?>(null) }
-    var pendingUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
-    var initialCloudPullDone by remember(cloudSession.userId) { mutableStateOf(!cloudSession.isSignedIn) }
-    var suppressNextAutoPush by remember { mutableStateOf(false) }
-
-    // 2-Way MCP & Cloud Auto-Pull on launch when signed in
-    LaunchedEffect(cloudSession.isSignedIn, cloudSession.userId) {
-        if (!cloudSession.isSignedIn) {
-            initialCloudPullDone = true
-            return@LaunchedEffect
-        }
-        val activeSession = container.cloudSyncManager.refreshSession(cloudSession)
-            .onSuccess { refreshed -> container.settingsRepository.saveCloudSession(refreshed) }
-            .getOrDefault(cloudSession)
-
-        container.cloudSyncManager.downloadBackupWithTimestamp(activeSession)
-            .onSuccess { (payload, remoteUpdatedAtMs) ->
-                if (remoteUpdatedAtMs > activeSession.lastSyncedEpochMs) {
-                    suppressNextAutoPush = true
+                onRestoreCloudSnapshot = { payload ->
                     withContext(Dispatchers.IO) {
                         val restored = BackupSerializer.importSnapshotFull(payload)
                         container.habitRepository.replaceAllFromBackup(
@@ -278,62 +283,181 @@ private fun TomoRootScreen(
                         container.reminderScheduler.rescheduleAllEnabled(container.habitRepository)
                         refreshTomoWidgets(context)
                     }
-                    container.settingsRepository.saveCloudSession(
-                        activeSession.copy(lastSyncedEpochMs = remoteUpdatedAtMs)
-                    )
+                },
+                onEnteredApp = {
+                    scope.launch { refreshTomoWidgets(context) }
                 }
-            }
-        initialCloudPullDone = true
+            )
+        }
+        return
     }
 
-    // 2-Way MCP & Cloud Debounced Auto-Push whenever local habits/entries/focus change
+    if (showStandaloneSignIn) {
+        BackHandler(enabled = true) {
+            showStandaloneSignIn = false
+        }
+        WelcomeSignInScreen(
+            cloudSyncManager = container.cloudSyncManager,
+            settingsRepository = container.settingsRepository,
+            habitRepository = container.habitRepository,
+            onRestoreCloudSnapshot = { payload ->
+                withContext(Dispatchers.IO) {
+                    val restored = BackupSerializer.importSnapshotFull(payload)
+                    container.habitRepository.replaceAllFromBackup(
+                        habits = restored.habits,
+                        entries = restored.entries,
+                        reminders = restored.reminders,
+                        focusSessions = restored.focusSessions
+                    )
+                    container.reminderScheduler.rescheduleAllEnabled(container.habitRepository)
+                    refreshTomoWidgets(context)
+                }
+            },
+            onEnteredApp = {
+                showStandaloneSignIn = false
+                scope.launch { refreshTomoWidgets(context) }
+            }
+        )
+        return
+    }
+
+    // Lifecycle-aware main app streams
+    val archivedHabits by container.habitRepository.observeArchivedHabits()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val allEntries by container.habitRepository.observeAllEntries()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val allReminders by container.habitRepository.observeAllEnabledReminders()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val focusSessions by container.habitRepository.observeFocusSessions()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeFocusState by container.settingsRepository.activeFocusStateFlow
+        .collectAsStateWithLifecycle(initialValue = ActiveFocusState())
+    val syncUiState by container.syncCoordinator.syncState
+        .collectAsStateWithLifecycle(initialValue = SyncUiState.IDLE)
+
+    val isSyncBusy = syncUiState == SyncUiState.SYNCING
+
+    var todayEpochDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    val todayDate = remember(todayEpochDay) { LocalDate.ofEpochDay(todayEpochDay) }
+
+    val todayFocusMinutes = remember(focusSessions, todayDate) {
+        FocusStatsCalculator.todayFocusSummary(focusSessions, today = todayDate).totalMinutes
+    }
+
+    val entriesByHabit = remember(allEntries) {
+        allEntries.groupBy { it.habitId }.mapValues { (_, list) -> list.associateBy { it.epochDay } }
+    }
+    val remindersByHabit = remember(allReminders) {
+        allReminders.groupBy { it.habitId }
+    }
+
+    var tabBackStackNames by rememberSaveable { mutableStateOf(listOf(TomoTab.TODAY.name)) }
+    var activeSettingsCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val tabBackStack = remember(tabBackStackNames) {
+        val parsed = tabBackStackNames.mapNotNull { name ->
+            TomoTab.entries.firstOrNull { it.name == name }
+        }
+        TabBackStack.normalize(parsed, TomoTab.TODAY)
+    }
+    val activeSettingsCategory = remember(activeSettingsCategoryName) {
+        activeSettingsCategoryName?.let { name ->
+            SettingsCategory.entries.firstOrNull { it.name == name }
+        }
+    }
+    val selectedTab = tabBackStack.last()
+
+    fun navigateToTab(tab: TomoTab) {
+        val (nextStack, nextCategory) = TomoNavBackStack.selectShellTab(
+            tabStack = tabBackStack,
+            targetTab = tab,
+            homeTab = TomoTab.TODAY,
+            settingsTab = TomoTab.SETTINGS,
+            activeSettingsCategory = activeSettingsCategory
+        )
+        tabBackStackNames = nextStack.map { it.name }
+        activeSettingsCategoryName = nextCategory?.name
+    }
+
+    var detailHabitId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showFocusWorkspace by rememberSaveable { mutableStateOf(false) }
+    var focusHabitId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var focusInitialMinutes by rememberSaveable { mutableIntStateOf(25) }
+
+    var showHabitSheet by rememberSaveable { mutableStateOf(false) }
+    var editingHabitId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editingHabitReminders by remember { mutableStateOf<List<HabitReminder>>(emptyList()) }
+    var showSettingsManageCalendars by rememberSaveable { mutableStateOf(false) }
+
+    // Calendar & notification permissions/state
+    var hasReadCal by remember { mutableStateOf(container.calendarSyncManager.hasReadPermission()) }
+    var canExactAlarm by remember { mutableStateOf(NotificationHealthChecker.canScheduleExactAlarms(context)) }
+
+    var deviceCalendars by remember { mutableStateOf<List<DeviceCalendar>>(emptyList()) }
+    var calendarEvents by remember { mutableStateOf<List<CalendarEventBlock>>(emptyList()) }
+    var calendarRefreshTick by remember { mutableIntStateOf(0) }
+
+    var settingsStatusMessage by remember { mutableStateOf<String?>(null) }
+    var pendingUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+
+    // Refresh permissions, today's date, calendar data, and cloud sync whenever returning to foreground
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasReadCal = container.calendarSyncManager.hasReadPermission()
+        canExactAlarm = NotificationHealthChecker.canScheduleExactAlarms(context)
+        val nowEpoch = LocalDate.now().toEpochDay()
+        if (nowEpoch != todayEpochDay) {
+            todayEpochDay = nowEpoch
+        }
+        calendarRefreshTick++
+        if (cloudSession.isSignedIn && cloudSession.isServerConfigured) {
+            scope.launch {
+                val res = container.syncCoordinator.onAppResume()
+                if (res is SyncResult.PulledRemote) {
+                    settingsStatusMessage = context.getString(R.string.settings_cloud_last_synced, context.getString(R.string.common_done))
+                }
+            }
+        }
+    }
+
+    // Off-UI Cloud Auto-Pull on launch / sign-in (gates debounced auto-push inside AppSyncCoordinator)
+    LaunchedEffect(cloudSession.isSignedIn, cloudSession.userId, cloudSession.serverUrl) {
+        if (!cloudSession.isSignedIn || !cloudSession.isServerConfigured) {
+            container.syncCoordinator.resetForSignOut()
+            return@LaunchedEffect
+        }
+        container.syncCoordinator.onAppLaunchOrSignIn()
+    }
+
+    // Debounced auto-push strictly gated on lastPullSucceeded == true inside AppSyncCoordinator
     LaunchedEffect(
         cloudSession.isSignedIn,
-        initialCloudPullDone,
+        cloudSession.serverUrl,
         habits,
         allEntries,
         allReminders,
         focusSessions
     ) {
-        if (!cloudSession.isSignedIn || !initialCloudPullDone) return@LaunchedEffect
-        if (suppressNextAutoPush) {
-            suppressNextAutoPush = false
-            return@LaunchedEffect
-        }
-        delay(2_500L)
-        val raw = withContext(Dispatchers.IO) {
-            BackupSerializer.exportJson(
-                habits = container.habitRepository.getAllHabitsOnce(),
-                entries = container.habitRepository.getAllEntriesOnce(),
-                reminders = container.habitRepository.getAllRemindersOnce(),
-                focusSessions = container.habitRepository.getAllFocusSessionsOnce()
-            )
-        }
-        container.cloudSyncManager.uploadBackup(cloudSession, raw)
-            .onSuccess { ts ->
-                container.settingsRepository.saveCloudSession(
-                    cloudSession.copy(lastSyncedEpochMs = ts)
-                )
-            }
+        if (!cloudSession.isSignedIn || !cloudSession.isServerConfigured) return@LaunchedEffect
+        container.syncCoordinator.scheduleLocalChangePush()
     }
 
     fun refreshCalendarData() {
         hasReadCal = container.calendarSyncManager.hasReadPermission()
-        hasWriteCal = container.calendarSyncManager.hasWritePermission()
         calendarRefreshTick++
     }
 
+    // Flavor-gated update check (complete no-op in Play flavor)
     LaunchedEffect(Unit) {
+        if (!FlavorUpdateBridge.supportsSelfUpdate) return@LaunchedEffect
         val now = System.currentTimeMillis()
         val lastCheck = container.settingsRepository.getLastUpdateCheckMs()
         if (now - lastCheck >= 12L * 60L * 60L * 1000L) {
-            val installed = AppUpdateManager.getInstalledVersionName(context)
-            AppUpdateManager.checkForUpdate(installed).onSuccess { info ->
+            FlavorUpdateBridge.checkNow(context).onSuccess { info ->
                 container.settingsRepository.setLastUpdateCheckMs(now)
-                if (info.isUpdateAvailable) {
+                if (info != null && info.isUpdateAvailable) {
                     val lastNotified = container.settingsRepository.getLastNotifiedUpdateVersion()
                     if (info.latestVersion != lastNotified) {
-                        AppUpdateManager.postUpdateNotification(context, info)
+                        FlavorUpdateBridge.postUpdateNotification(context, info)
                         container.settingsRepository.setLastNotifiedUpdateVersion(info.latestVersion)
                     }
                     val dismissed = container.settingsRepository.getDismissedUpdateVersion()
@@ -345,38 +469,39 @@ private fun TomoRootScreen(
         }
     }
 
+    // Focus deep link always clears stale detailHabitId so Back exits Focus cleanly
     LaunchedEffect(focusDeepLinkHabitId, openQuickFocusDeepLink) {
         if (focusDeepLinkHabitId != null || openQuickFocusDeepLink) {
-            focusHabitId = focusDeepLinkHabitId
+            val transition = TomoNavBackStack.consumeFocusDeepLink(focusDeepLinkHabitId)
+            detailHabitId = transition.detailHabitId
+            focusHabitId = transition.focusHabitId
             focusInitialMinutes = focusDeepLinkMinutes
-            showFocusWorkspace = true
+            showFocusWorkspace = transition.showFocusWorkspace
             onConsumeFocusDeepLink()
         }
     }
 
-    LaunchedEffect(hasReadCal, settings.visibleCalendarIds, settings.habitsCalendarId, calendarRefreshTick) {
+    LaunchedEffect(hasReadCal, settings.visibleCalendarIds, calendarRefreshTick, todayEpochDay) {
         if (!hasReadCal) {
             deviceCalendars = emptyList()
             calendarEvents = emptyList()
             return@LaunchedEffect
         }
         val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
-        val rangeStart = today.minusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
-        val rangeEnd = today.plusDays(35).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        val rangeStart = todayDate.minusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rangeEnd = todayDate.plusDays(35).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
         deviceCalendars = container.calendarSyncManager.listCalendars()
         calendarEvents = container.calendarSyncManager.queryEventsInRange(
             startMillis = rangeStart,
             endMillis = rangeEnd,
-            visibleCalendarIds = settings.visibleCalendarIds,
-            habitsCalendarId = settings.habitsCalendarId
+            visibleCalendarIds = settings.visibleCalendarIds
         )
     }
 
-    val nextFreeGap = remember(calendarEvents) {
+    val nextFreeGap = remember(calendarEvents, todayEpochDay) {
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
-        val dayEnd = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        val dayEnd = todayDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
         FreeGapScanner.findCurrentOrNextFreeGap(
             events = calendarEvents,
             nowMillis = now,
@@ -387,8 +512,7 @@ private fun TomoRootScreen(
     // Permission & SAF launchers
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        canPostNotifications = granted || NotificationHealthChecker.isPostNotificationsGranted(context)
+    ) {
         canExactAlarm = NotificationHealthChecker.canScheduleExactAlarms(context)
     }
 
@@ -397,28 +521,6 @@ private fun TomoRootScreen(
     ) { granted ->
         hasReadCal = granted || container.calendarSyncManager.hasReadPermission()
         calendarRefreshTick++
-    }
-
-    val mirrorCalLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        hasReadCal = container.calendarSyncManager.hasReadPermission()
-        hasWriteCal = container.calendarSyncManager.hasWritePermission()
-        if (hasReadCal && hasWriteCal) {
-            scope.launch {
-                container.calendarSyncManager.ensureHabitsCalendar()
-                    .onSuccess { cal ->
-                        container.settingsRepository.setMirrorToHabitsCalendar(true, cal.id)
-                        settingsStatusMessage = "Mirroring enabled -> \"${cal.displayName}\" calendar."
-                        calendarRefreshTick++
-                    }
-                    .onFailure { err ->
-                        settingsStatusMessage = err.message ?: "Could not create Habits calendar."
-                    }
-            }
-        } else {
-            settingsStatusMessage = "Read & write calendar permissions are required to mirror habits."
-        }
     }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -506,17 +608,6 @@ private fun TomoRootScreen(
             editingHabitReminders.forEach { old -> container.reminderScheduler.cancelReminder(old.id) }
             persistedReminders.forEach { rem -> container.reminderScheduler.scheduleReminder(rem) }
 
-            val firstEnabled = persistedReminders.firstOrNull { it.isEnabled }
-            if (settings.mirrorToHabitsCalendar && settings.habitsCalendarId != null && firstEnabled != null && hasWriteCal) {
-                container.calendarSyncManager.mirrorHabitToCalendar(
-                    habit = habit.copy(id = savedId),
-                    reminder = firstEnabled,
-                    habitsCalendarId = settings.habitsCalendarId
-                ).onSuccess { eventId ->
-                    container.habitRepository.upsertHabit(habit.copy(id = savedId, calendarEventId = eventId))
-                }
-                calendarRefreshTick++
-            }
             if (persistedReminders.any { it.isEnabled }) {
                 requestNotifPermissionIfNeeded()
             }
@@ -526,8 +617,12 @@ private fun TomoRootScreen(
         }
     }
 
-    // TickTick-Grade Focus Workspace Screen (standalone or habit-linked)
+    // Focus Workspace Screen (standalone or habit-linked)
     if (showFocusWorkspace) {
+        BackHandler(enabled = true) {
+            showFocusWorkspace = false
+            focusHabitId = null
+        }
         FocusWorkspaceScreen(
             activeState = activeFocusState,
             habits = habits.filter { !it.isArchived },
@@ -545,6 +640,9 @@ private fun TomoRootScreen(
             },
             onSessionSaved = {
                 scope.launch { refreshTomoWidgets(context) }
+            },
+            onUpdateBreakDurations = { shortMin, longMin ->
+                scope.launch { container.settingsRepository.setFocusBreaks(shortMin, longMin) }
             }
         )
         return
@@ -553,6 +651,9 @@ private fun TomoRootScreen(
     // Active Habit Detail Screen
     val activeDetailHabit = detailHabitId?.let { id -> habits.firstOrNull { it.id == id } }
     if (activeDetailHabit != null) {
+        BackHandler(enabled = true) {
+            detailHabitId = null
+        }
         val habitEntries = allEntries.filter { it.habitId == activeDetailHabit.id }
         val habitSessions = focusSessions.filter { it.habitId == activeDetailHabit.id }
         HabitDetailScreen(
@@ -573,13 +674,9 @@ private fun TomoRootScreen(
                     remindersByHabit[activeDetailHabit.id]?.forEach { rem ->
                         container.reminderScheduler.cancelReminder(rem.id)
                     }
-                    activeDetailHabit.calendarEventId?.let { eid ->
-                        container.calendarSyncManager.removeMirroredEvent(eid)
-                    }
                     container.habitRepository.deleteHabit(activeDetailHabit.id)
                     refreshTomoWidgets(context)
                     detailHabitId = null
-                    calendarRefreshTick++
                 }
             },
             onStartFocus = {
@@ -643,7 +740,21 @@ private fun TomoRootScreen(
                     }
                     refreshTomoWidgets(context)
                 }
-            }
+            },
+            onLogManualEntry = { value, note, epochDay ->
+                scope.launch {
+                    container.habitRepository.logManualEntry(
+                        habitId = activeDetailHabit.id,
+                        value = value,
+                        note = note,
+                        markDone = true,
+                        epochDay = epochDay
+                    )
+                    refreshTomoWidgets(context)
+                }
+            },
+            isVacationMode = settings.globalVacationMode,
+            vacationStartEpochDay = settings.vacationStartEpochDay
         )
 
         if (showHabitSheet) {
@@ -660,6 +771,21 @@ private fun TomoRootScreen(
             )
         }
         return
+    }
+
+    // Native Predictive Back: only intercept Back when there is an internal target
+    // (Settings sub-screen or non-home tab). Root Today lets Android 14–16 exit cleanly.
+    val hasInternalShellBack = (selectedTab == TomoTab.SETTINGS && activeSettingsCategory != null) ||
+        tabBackStack.size > 1
+    BackHandler(enabled = hasInternalShellBack) {
+        val result = TomoNavBackStack.handleShellBack(
+            tabStack = tabBackStack,
+            activeSettingsCategory = activeSettingsCategory,
+            settingsTab = TomoTab.SETTINGS,
+            homeTab = TomoTab.TODAY
+        )
+        tabBackStackNames = result.nextTabStack.map { it.name }
+        activeSettingsCategoryName = result.nextSettingsCategory?.name
     }
 
     // Strict 3-Tab Main Shell (Today | Calendar | Settings)
@@ -698,13 +824,23 @@ private fun TomoRootScreen(
                 ) {
                     TomoTab.entries.forEach { tab ->
                         val active = tab == selectedTab
+                        val label = stringResource(tab.labelRes)
                         NavigationBarItem(
                             selected = active,
-                            onClick = { selectedTab = tab },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            onClick = { navigateToTab(tab) },
+                            icon = {
+                                when (tab) {
+                                    TomoTab.TODAY -> Icon(Icons.Outlined.CheckCircle, contentDescription = label)
+                                    TomoTab.CALENDAR -> Icon(
+                                        painter = painterResource(TomoUiIcons.Calendar),
+                                        contentDescription = label
+                                    )
+                                    TomoTab.SETTINGS -> Icon(Icons.Outlined.Settings, contentDescription = label)
+                                }
+                            },
                             label = {
                                 Text(
-                                    text = tab.label,
+                                    text = label,
                                     fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                                 )
@@ -774,7 +910,9 @@ private fun TomoRootScreen(
                                 refreshTomoWidgets(context)
                             }
                         },
-                        onOpenDetail = { habitId -> detailHabitId = habitId },
+                        onOpenDetail = { habitId ->
+                            detailHabitId = habitId
+                        },
                         onOpenCreateHabit = {
                             editingHabitId = null
                             editingHabitReminders = emptyList()
@@ -785,7 +923,15 @@ private fun TomoRootScreen(
                             focusInitialMinutes = 25
                             showFocusWorkspace = true
                         },
-                        todayFocusMinutes = todayFocusMinutes
+                        todayFocusMinutes = todayFocusMinutes,
+                        hapticsEnabled = settings.hapticsEnabled,
+                        isVacationMode = settings.globalVacationMode,
+                        onToggleVacationMode = { enabled ->
+                            scope.launch { container.settingsRepository.setGlobalVacationMode(enabled) }
+                        },
+                        isHabitsLoaded = isHabitsLoaded,
+                        onCreateStarterHabit = ::saveHabitAndReminders,
+                        currentDate = todayDate
                     )
                 }
 
@@ -815,7 +961,9 @@ private fun TomoRootScreen(
                             }
                         },
                         onRefreshCalendar = ::refreshCalendarData,
-                        onOpenHabitDetail = { habitId -> detailHabitId = habitId }
+                        onOpenHabitDetail = { habitId ->
+                            detailHabitId = habitId
+                        }
                     )
                 }
 
@@ -825,14 +973,20 @@ private fun TomoRootScreen(
                         cloudSession = cloudSession,
                         hasCalendarPermission = hasReadCal,
                         canExactAlarm = canExactAlarm,
+                        activeCategory = activeSettingsCategory,
+                        onSelectCategory = { cat -> activeSettingsCategoryName = cat?.name },
                         onSelectNotificationMode = { mode ->
                             scope.launch {
                                 container.settingsRepository.setNotificationMode(mode)
-                                settingsStatusMessage = "Active notification mode: ${mode.name.lowercase().replace('_', ' ')}"
                             }
                         },
                         onToggleSmartGapDelay = { enabled ->
                             scope.launch { container.settingsRepository.setSmartGapDelayEnabled(enabled) }
+                        },
+                        onUpdateQuietHours = { enabled, startMin, endMin ->
+                            scope.launch {
+                                container.settingsRepository.setQuietHours(enabled, startMin, endMin)
+                            }
                         },
                         onTestNotification = { mode ->
                             requestNotifPermissionIfNeeded()
@@ -853,17 +1007,136 @@ private fun TomoRootScreen(
                                 soundId = settings.notificationSoundId,
                                 hapticsEnabled = settings.hapticsEnabled
                             )
-                            settingsStatusMessage = "Sent live ${mode.name.lowercase().replace('_', ' ')} preview."
                         },
+                        onConnectCalendar = {
+                            readCalLauncher.launch(Manifest.permission.READ_CALENDAR)
+                        },
+                        onManageCalendars = {
+                            if (hasReadCal) {
+                                showSettingsManageCalendars = true
+                            } else {
+                                readCalLauncher.launch(Manifest.permission.READ_CALENDAR)
+                            }
+                        },
+                        onSelectTheme = { mode ->
+                            scope.launch { container.settingsRepository.setThemeMode(mode) }
+                        },
+                        onSelectClockFormat = { fmt ->
+                            scope.launch { container.settingsRepository.setClockFormat(fmt) }
+                        },
+                        onSelectAppLanguage = { tag ->
+                            scope.launch { container.settingsRepository.setAppLanguage(tag) }
+                        },
+                        onExportJson = {
+                            exportJsonLauncher.launch("tomo-backup-${LocalDate.now()}.json")
+                        },
+                        onExportCsv = {
+                            exportCsvLauncher.launch("tomo-habits-${LocalDate.now()}.csv")
+                        },
+                        onImportJson = {
+                            importJsonLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        onSaveSupabaseConfig = { url, key ->
+                            scope.launch {
+                                container.settingsRepository.setCustomSupabaseConfig(url, key)
+                                    .onSuccess {
+                                        settingsStatusMessage = context.getString(R.string.settings_cloud_server_saved)
+                                    }
+                                    .onFailure { err ->
+                                        settingsStatusMessage = err.message
+                                    }
+                            }
+                        },
+                        onClearSupabaseConfig = {
+                            scope.launch {
+                                container.settingsRepository.clearCustomSupabaseConfig()
+                                container.syncCoordinator.resetForSignOut()
+                                settingsStatusMessage = "Supabase server cleared."
+                            }
+                        },
+                        onCloudUpload = {
+                            scope.launch {
+                                when (val res = container.syncCoordinator.manualUpload(forceOverwrite = false)) {
+                                    is SyncResult.PushedLocal -> settingsStatusMessage = "Cloud backup synced cleanly."
+                                    is SyncResult.ConflictRemoteNewer -> settingsStatusMessage = "A newer cloud backup exists. Restore first before uploading."
+                                    is SyncResult.Error -> settingsStatusMessage = "Cloud upload failed: ${res.message}"
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        onCloudDownload = {
+                            scope.launch {
+                                when (val res = container.syncCoordinator.manualRestore()) {
+                                    is SyncResult.PulledRemote -> settingsStatusMessage = "Cloud backup restored to device."
+                                    is SyncResult.Error -> settingsStatusMessage = "Cloud restore failed: ${res.message}"
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        onOpenSignIn = { showStandaloneSignIn = true },
+                        onSignOutCloud = {
+                            scope.launch {
+                                container.settingsRepository.signOutCloud()
+                                container.syncCoordinator.resetForSignOut()
+                                settingsStatusMessage = "Signed out — switched to local profile."
+                            }
+                        },
+                        onSendPasswordReset = { email ->
+                            scope.launch {
+                                container.cloudSyncManager.sendPasswordReset(
+                                    serverUrl = cloudSession.serverUrl,
+                                    anonKey = cloudSession.anonKey,
+                                    email = email
+                                ).onSuccess {
+                                    settingsStatusMessage = context.getString(R.string.welcome_forgot_sent, email)
+                                }.onFailure { err ->
+                                    settingsStatusMessage = err.message ?: context.getString(R.string.common_error_generic)
+                                }
+                            }
+                        },
+                        onDeleteCloudAccount = {
+                            scope.launch {
+                                container.syncCoordinator.deleteCloudAccount()
+                                    .onSuccess {
+                                        settingsStatusMessage = "Cloud account deleted. Local data preserved."
+                                    }
+                                    .onFailure { err ->
+                                        settingsStatusMessage = "Account deletion failed: ${err.message}"
+                                    }
+                            }
+                        },
+                        isSyncBusy = isSyncBusy,
+                        onCheckUpdates = {
+                            if (!FlavorUpdateBridge.supportsSelfUpdate) return@SettingsScreen
+                            scope.launch {
+                                settingsStatusMessage = "Checking GitHub releases…"
+                                FlavorUpdateBridge.checkNow(context)
+                                    .onSuccess { info ->
+                                        if (info != null && info.isUpdateAvailable) {
+                                            pendingUpdateInfo = info
+                                            settingsStatusMessage = "Update available: v${info.latestVersion}"
+                                        } else {
+                                            val ver = FlavorUpdateBridge.getInstalledVersionName(context)
+                                            settingsStatusMessage = "You are on the latest release (v$ver)."
+                                        }
+                                    }
+                                    .onFailure { err ->
+                                        settingsStatusMessage = "Update check failed: ${err.message}"
+                                    }
+                            }
+                        },
+                        statusMessage = settingsStatusMessage,
+                        onConsumeStatusMessage = { settingsStatusMessage = null },
                         onSelectNotificationSound = { soundId ->
                             scope.launch {
                                 container.settingsRepository.setNotificationSoundId(soundId)
-                                settingsStatusMessage = "Notification sound updated."
+                                NotificationChannels.ensureCreated(context, soundId, settings.hapticsEnabled)
                             }
                         },
                         onToggleHaptics = { enabled ->
                             scope.launch {
                                 container.settingsRepository.setHapticsEnabled(enabled)
+                                NotificationChannels.ensureCreated(context, settings.notificationSoundId, enabled)
                             }
                         },
                         archivedHabits = archivedHabits,
@@ -871,14 +1144,12 @@ private fun TomoRootScreen(
                             scope.launch {
                                 container.habitRepository.setHabitArchived(habitId, false)
                                 refreshTomoWidgets(context)
-                                settingsStatusMessage = "Habit restored to Today."
                             }
                         },
                         onDeleteArchivedHabit = { habitId ->
                             scope.launch {
                                 container.habitRepository.deleteHabit(habitId)
                                 refreshTomoWidgets(context)
-                                settingsStatusMessage = "Archived habit deleted."
                             }
                         },
                         onPreviewMode = { mode, soundId, haptics ->
@@ -901,131 +1172,36 @@ private fun TomoRootScreen(
                                 soundId = soundId,
                                 hapticsEnabled = haptics
                             )
-                            settingsStatusMessage = "Sent live ${mode.name.lowercase().replace('_', ' ')} preview."
-                        },
-                        onConnectCalendar = {
-                            readCalLauncher.launch(Manifest.permission.READ_CALENDAR)
-                        },
-                        onToggleMirrorHabits = { enabled ->
-                            if (!enabled) {
-                                scope.launch {
-                                    container.settingsRepository.setMirrorToHabitsCalendar(false)
-                                    settingsStatusMessage = "Habits calendar mirroring paused."
-                                }
-                            } else if (hasReadCal && hasWriteCal) {
-                                scope.launch {
-                                    container.calendarSyncManager.ensureHabitsCalendar()
-                                        .onSuccess { cal ->
-                                            container.settingsRepository.setMirrorToHabitsCalendar(true, cal.id)
-                                            settingsStatusMessage = "Mirroring enabled -> \"${cal.displayName}\" calendar."
-                                            calendarRefreshTick++
-                                        }
-                                        .onFailure { err ->
-                                            settingsStatusMessage = err.message ?: "Failed to enable mirroring."
-                                        }
-                                }
-                            } else {
-                                mirrorCalLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.READ_CALENDAR,
-                                        Manifest.permission.WRITE_CALENDAR
-                                    )
-                                )
-                            }
-                        },
-                        onSelectTheme = { mode ->
-                            scope.launch { container.settingsRepository.setThemeMode(mode) }
-                        },
-                        onSelectClockFormat = { fmt ->
-                            scope.launch { container.settingsRepository.setClockFormat(fmt) }
-                        },
-                        onExportJson = {
-                            exportJsonLauncher.launch("tomo-backup-${LocalDate.now()}.json")
-                        },
-                        onExportCsv = {
-                            exportCsvLauncher.launch("tomo-habits-${LocalDate.now()}.csv")
-                        },
-                        onImportJson = {
-                            importJsonLauncher.launch(arrayOf("application/json", "*/*"))
-                        },
-                        onCloudUpload = {
-                            scope.launch {
-                                val raw = withContext(Dispatchers.IO) {
-                                    BackupSerializer.exportJson(
-                                        habits = container.habitRepository.getAllHabitsOnce(),
-                                        entries = container.habitRepository.getAllEntriesOnce(),
-                                        reminders = container.habitRepository.getAllRemindersOnce(),
-                                        focusSessions = container.habitRepository.getAllFocusSessionsOnce()
-                                    )
-                                }
-                                container.cloudSyncManager.uploadBackup(cloudSession, raw)
-                                    .onSuccess { ts ->
-                                        container.settingsRepository.saveCloudSession(
-                                            cloudSession.copy(lastSyncedEpochMs = ts)
-                                        )
-                                        settingsStatusMessage = "Cloud backup synced cleanly."
-                                    }
-                                    .onFailure { err ->
-                                        settingsStatusMessage = "Cloud upload failed: ${err.message}"
-                                    }
-                            }
-                        },
-                        onCloudDownload = {
-                            scope.launch {
-                                container.cloudSyncManager.downloadBackupWithTimestamp(cloudSession)
-                                    .onSuccess { (payload, remoteTs) ->
-                                        suppressNextAutoPush = true
-                                        withContext(Dispatchers.IO) {
-                                            val restored = BackupSerializer.importSnapshotFull(payload)
-                                            container.habitRepository.replaceAllFromBackup(
-                                                habits = restored.habits,
-                                                entries = restored.entries,
-                                                reminders = restored.reminders,
-                                                focusSessions = restored.focusSessions
-                                            )
-                                            container.reminderScheduler.rescheduleAllEnabled(container.habitRepository)
-                                            refreshTomoWidgets(context)
-                                        }
-                                        container.settingsRepository.saveCloudSession(
-                                            cloudSession.copy(lastSyncedEpochMs = remoteTs.coerceAtLeast(System.currentTimeMillis()))
-                                        )
-                                        settingsStatusMessage = "Cloud backup synced to device."
-                                    }
-                                    .onFailure { err ->
-                                        settingsStatusMessage = "Cloud restore failed: ${err.message}"
-                                    }
-                            }
-                        },
-                        onOpenSignIn = { showStandaloneSignIn = true },
-                        onSignOutCloud = {
-                            scope.launch {
-                                container.settingsRepository.signOutCloud()
-                                settingsStatusMessage = "Signed out — switched to local profile."
-                            }
-                        },
-                        onCheckUpdates = {
-                            scope.launch {
-                                settingsStatusMessage = "Checking GitHub releases…"
-                                val ver = AppUpdateManager.getInstalledVersionName(context)
-                                AppUpdateManager.checkForUpdate(ver)
-                                    .onSuccess { info ->
-                                        if (info.isUpdateAvailable) {
-                                            pendingUpdateInfo = info
-                                            settingsStatusMessage = "Update available: v${info.latestVersion}"
-                                        } else {
-                                            settingsStatusMessage = "You are on the latest release (v${info.currentVersion})."
-                                        }
-                                    }
-                                    .onFailure { err ->
-                                        settingsStatusMessage = "Update check failed: ${err.message}"
-                                    }
-                            }
-                        },
-                        statusMessage = settingsStatusMessage
+                        }
                     )
                 }
             }
         }
+    }
+
+    if (showSettingsManageCalendars) {
+        ManageCalendarsSheet(
+            calendars = deviceCalendars,
+            visibleCalendarIds = settings.visibleCalendarIds,
+            hasCalendarPermission = hasReadCal,
+            onRequestCalendarPermission = {
+                readCalLauncher.launch(Manifest.permission.READ_CALENDAR)
+            },
+            onToggleCalendarVisibility = { calId ->
+                scope.launch {
+                    val next = if (settings.visibleCalendarIds.isEmpty()) {
+                        deviceCalendars.map { it.id }.toSet() - calId
+                    } else if (calId in settings.visibleCalendarIds) {
+                        settings.visibleCalendarIds - calId
+                    } else {
+                        settings.visibleCalendarIds + calId
+                    }
+                    container.settingsRepository.setVisibleCalendarIds(next)
+                }
+            },
+            onRefreshCalendar = ::refreshCalendarData,
+            onDismiss = { showSettingsManageCalendars = false }
+        )
     }
 
     if (showHabitSheet) {
@@ -1057,7 +1233,7 @@ private fun TomoRootScreen(
                     TomoIcon4Emblem(size = 32.dp)
                     Column {
                         Text(
-                            text = "Update Available",
+                            text = stringResource(R.string.update_dialog_title),
                             color = c.inkPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
@@ -1075,7 +1251,7 @@ private fun TomoRootScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Your habits, focus history, and settings stay safely preserved when you update.",
+                        text = stringResource(R.string.update_dialog_body),
                         color = c.inkMuted,
                         fontSize = 12.sp
                     )
@@ -1098,9 +1274,9 @@ private fun TomoRootScreen(
             },
             confirmButton = {
                 TomoPrimaryPillButton(
-                    text = "Update Now",
+                    text = stringResource(R.string.update_dialog_cta),
                     onClick = {
-                        AppUpdateManager.openUpdateOnGitHub(context, info)
+                        FlavorUpdateBridge.openUpdate(context, info)
                         pendingUpdateInfo = null
                     }
                 )
@@ -1112,7 +1288,7 @@ private fun TomoRootScreen(
                         pendingUpdateInfo = null
                     }
                 ) {
-                    Text("Later", color = c.inkMuted)
+                    Text(stringResource(R.string.common_later), color = c.inkMuted)
                 }
             }
         )

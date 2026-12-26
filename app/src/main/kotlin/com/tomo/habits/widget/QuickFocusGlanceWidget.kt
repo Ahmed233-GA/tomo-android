@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.glance.GlanceId
@@ -85,7 +86,6 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val revision = prefs[KEY_FOCUS_REVISION] ?: 0
             val size = LocalSize.current
-            val isDark = context.isWidgetDarkTheme()
 
             val focusState = if (app != null) {
                 app.container.settingsRepository.activeFocusStateFlow
@@ -112,8 +112,7 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
                     context = context,
                     widgetSize = size,
                     focusState = focusState,
-                    todayMinutes = todayMinutes,
-                    isDark = isDark
+                    todayMinutes = todayMinutes
                 )
             }
         }
@@ -126,7 +125,7 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
         throwable: Throwable
     ) {
         val fallback = RemoteViews(context.packageName, android.R.layout.simple_list_item_1).apply {
-            setTextViewText(android.R.id.text1, "Tomo Focus · Tap to start")
+            setTextViewText(android.R.id.text1, context.getString(R.string.widget_focus_fallback))
         }
         AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
     }
@@ -152,15 +151,17 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
         context: Context,
         widgetSize: DpSize,
         focusState: ActiveFocusState,
-        todayMinutes: Int,
-        isDark: Boolean
+        todayMinutes: Int
     ) {
         val openAction = actionStartActivity(mainActivityIntent(context, openQuickFocus = true))
         val isRunning = focusState.isActive && focusState.isRunning
         val isPaused = focusState.isActive && !focusState.isRunning
-        val habitLabel = focusState.habitName.ifBlank { "Deep Focus" }
-        val todayLabel = "Today ${todayMinutes}m"
-        val buttonLabel = if (focusState.isActive) "Open" else "Start"
+        val habitLabel = focusState.habitName.ifBlank { context.getString(R.string.widget_focus_deep) }
+        val todayFormatted = formatWidgetDuration(context, todayMinutes)
+        val todayLabel = context.getString(R.string.widget_focus_today_mins, todayFormatted)
+        val buttonLabel = context.getString(
+            if (focusState.isActive) R.string.widget_focus_open else R.string.widget_focus_start
+        )
 
         val isTall = widgetSize.height >= 110.dp
         val isCompactRow = !isTall && widgetSize.width < 210.dp
@@ -178,13 +179,12 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
                             FocusTimerReadout(
                                 context = context,
                                 focusState = focusState,
-                                isDark = isDark,
                                 textSizeSp = 18f
                             )
                             Text(
                                 text = when {
                                     isRunning -> habitLabel
-                                    isPaused -> "Paused"
+                                    isPaused -> context.getString(R.string.widget_focus_paused)
                                     else -> todayLabel
                                 },
                                 maxLines = 1,
@@ -198,7 +198,7 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
                         Spacer(modifier = GlanceModifier.width(6.dp))
                         Box(
                             modifier = GlanceModifier
-                                .size(width = 50.dp, height = 48.dp)
+                                .size(width = 54.dp, height = 48.dp)
                                 .background(TomoWidgetPalette.accent)
                                 .cornerRadius(10.dp)
                                 .clickable(openAction),
@@ -219,7 +219,6 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
             }
 
             !isTall -> {
-                // Wide 260x72 layout
                 TomoWidgetShell(horizontalPadding = 12.dp, verticalPadding = 8.dp) {
                     Row(
                         modifier = GlanceModifier
@@ -240,8 +239,8 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
                             Spacer(modifier = GlanceModifier.height(2.dp))
                             Text(
                                 text = when {
-                                    isRunning -> "${phaseTitle(focusState)} · $todayLabel"
-                                    isPaused -> "Paused · $todayLabel"
+                                    isRunning -> "${phaseTitle(context, focusState)} · $todayLabel"
+                                    isPaused -> "${context.getString(R.string.widget_focus_paused)} · $todayLabel"
                                     else -> todayLabel
                                 },
                                 maxLines = 1,
@@ -256,7 +255,6 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
                         FocusTimerReadout(
                             context = context,
                             focusState = focusState,
-                            isDark = isDark,
                             textSizeSp = 20f
                         )
                         Spacer(modifier = GlanceModifier.width(10.dp))
@@ -283,7 +281,6 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
             }
 
             else -> {
-                // Square/Tall 200x140 layout
                 TomoWidgetShell(horizontalPadding = 15.dp, verticalPadding = 12.dp) {
                     Row(
                         modifier = GlanceModifier
@@ -332,14 +329,13 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
                         FocusTimerReadout(
                             context = context,
                             focusState = focusState,
-                            isDark = isDark,
                             textSizeSp = 24f
                         )
                         Text(
                             text = when {
-                                isRunning -> "${phaseTitle(focusState)} · Active"
-                                isPaused -> "${phaseTitle(focusState)} · Paused"
-                                else -> "Quick Focus · 25m"
+                                isRunning -> "${phaseTitle(context, focusState)} · ${context.getString(R.string.widget_focus_active)}"
+                                isPaused -> "${phaseTitle(context, focusState)} · ${context.getString(R.string.widget_focus_paused)}"
+                                else -> context.getString(R.string.widget_focus_quick_25m)
                             },
                             maxLines = 1,
                             style = TextStyle(
@@ -362,7 +358,9 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (focusState.isActive) "Open Focus" else "Start",
+                            text = context.getString(
+                                if (focusState.isActive) R.string.widget_focus_open_full else R.string.widget_focus_start
+                            ),
                             maxLines = 1,
                             style = TextStyle(
                                 color = TomoWidgetPalette.onAccent,
@@ -380,14 +378,14 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
     private fun FocusTimerReadout(
         context: Context,
         focusState: ActiveFocusState,
-        isDark: Boolean,
         textSizeSp: Float
     ) {
         if (focusState.isActive && focusState.isRunning) {
             val isCountdown = focusState.mode == FocusMode.POMODORO ||
                 focusState.phase != FocusPhase.WORK
             val baseElapsedRealtime = computeChronometerBase(focusState, isCountdown)
-            val inkColorInt = if (isDark) 0xFFF1F3F5.toInt() else 0xFF141619.toInt()
+            // Uses values/colors.xml & values-night/colors.xml for automatic dark/light parity
+            val inkColorInt = ContextCompat.getColor(context, R.color.widget_ink_primary)
 
             val remoteViews = remember(baseElapsedRealtime, isCountdown, inkColorInt, textSizeSp) {
                 RemoteViews(context.packageName, R.layout.tomo_widget_chronometer).apply {
@@ -450,10 +448,14 @@ class QuickFocusGlanceWidget : GlanceAppWidget() {
         return String.format(Locale.US, "%02d:%02d", mins, secs)
     }
 
-    private fun phaseTitle(state: ActiveFocusState): String = when (state.phase) {
-        FocusPhase.WORK -> if (state.mode == FocusMode.STOPWATCH) "Stopwatch" else "Focus"
-        FocusPhase.SHORT_BREAK -> "Short break"
-        FocusPhase.LONG_BREAK -> "Long break"
+    private fun phaseTitle(context: Context, state: ActiveFocusState): String = when (state.phase) {
+        FocusPhase.WORK -> if (state.mode == FocusMode.STOPWATCH) {
+            context.getString(R.string.widget_focus_stopwatch)
+        } else {
+            context.getString(R.string.focus_phase_work)
+        }
+        FocusPhase.SHORT_BREAK -> context.getString(R.string.widget_focus_short_break)
+        FocusPhase.LONG_BREAK -> context.getString(R.string.widget_focus_long_break)
     }
 }
 

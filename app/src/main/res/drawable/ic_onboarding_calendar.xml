@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Object-centric Swiss ink-line illustration: Calendar free gap timeline (transparent, light/dark adaptive) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="180dp"
+    android:viewportWidth="240"
+    android:viewportHeight="180">
+
+    <!-- Vertical Swiss timeline rail -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M48,26 L48,154"
+        android:strokeColor="@color/widget_ink_muted"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Time rail ticks -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M40,42 L48,42 M40,90 L48,90 M40,138 L48,138"
+        android:strokeColor="@color/widget_ink_muted"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Top recessed busy calendar block (quiet) -->
+    <path
+        android:fillColor="@color/widget_recessed"
+        android:pathData="M62,28 H200 A8,8 0 0,1 208,36 V56 A8,8 0 0,1 200,64 H62 A8,8 0 0,1 54,56 V36 A8,8 0 0,1 62,28 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M70,43 H146 M70,53 H114"
+        android:strokeColor="@color/widget_ink_muted"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+
+    <!-- Middle highlighted open Free Gap window (Vermilion dashed hairline + active dot) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M62,74 H200 A8,8 0 0,1 208,82 V98 A8,8 0 0,1 200,106 H62 A8,8 0 0,1 54,98 V82 A8,8 0 0,1 62,74 Z"
+        android:strokeColor="@color/widget_accent"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+    <path
+        android:fillColor="@color/widget_accent"
+        android:pathData="M72,86 A4,4 0 1,0 72,94 A4,4 0 1,0 72,86 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M86,90 H164"
+        android:strokeColor="@color/widget_ink_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M180,86 L186,92 L195,82"
+        android:strokeColor="@color/widget_accent"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Bottom recessed busy calendar block (quiet) -->
+    <path
+        android:fillColor="@color/widget_recessed"
+        android:pathData="M62,116 H200 A8,8 0 0,1 208,124 V144 A8,8 0 0,1 200,152 H62 A8,8 0 0,1 54,144 V124 A8,8 0 0,1 62,116 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M70,131 H158 M70,141 H122"
+        android:strokeColor="@color/widget_ink_muted"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+</vector>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Object-centric Swiss ink-line illustration: Braun rotary focus dial (transparent, light/dark adaptive) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="180dp"
+    android:viewportWidth="240"
+    android:viewportHeight="180">
+
+    <!-- Outer tactile dial chassis (rounded square Braun silhouette) -->
+    <path
+        android:fillColor="@color/widget_recessed"
+        android:pathData="M68,24 H172 A18,18 0 0,1 190,42 V138 A18,18 0 0,1 172,156 H68 A18,18 0 0,1 50,138 V42 A18,18 0 0,1 68,24 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,24 H172 A18,18 0 0,1 190,42 V138 A18,18 0 0,1 172,156 H68 A18,18 0 0,1 50,138 V42 A18,18 0 0,1 68,24 Z"
+        android:strokeColor="@color/widget_ink_muted"
+        android:strokeWidth="1.6" />
+
+    <!-- Dial track circle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M120,44 A46,46 0 1,0 120,136 A46,46 0 1,0 120,44 Z"
+        android:strokeColor="@color/widget_ink_primary"
+        android:strokeWidth="2.2" />
+
+    <!-- Active 25-minute Vermilion progress sweep (12 o'clock to ~5 o'clock) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M120,44 A46,46 0 0,1 159.8,113"
+        android:strokeColor="@color/widget_accent"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.6" />
+
+    <!-- Precision cardinal dial markers -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M120,51 L120,58 M159,90 L152,90 M120,129 L120,122 M81,90 L88,90"
+        android:strokeColor="@color/widget_ink_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+
+    <!-- Center rotary spindle and Vermilion indicator hand -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M120,90 L146,105"
+        android:strokeColor="@color/widget_accent"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="@color/widget_ink_primary"
+        android:pathData="M120,85 A5,5 0 1,0 120,95 A5,5 0 1,0 120,85 Z" />
+
+    <!-- Top tactile push button cap -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M108,16 H132"
+        android:strokeColor="@color/widget_accent"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.0" />
+</vector>

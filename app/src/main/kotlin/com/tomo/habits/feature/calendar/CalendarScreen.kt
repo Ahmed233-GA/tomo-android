@@ -1,7 +1,13 @@
 package com.tomo.habits.feature.calendar
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,20 +29,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.FitnessCenter
-import androidx.compose.material.icons.outlined.SelfImprovement
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,18 +47,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import com.tomo.habits.R
 import com.tomo.habits.core.domain.CalendarEventBlock
 import com.tomo.habits.core.domain.ClockFormat
 import com.tomo.habits.core.domain.DayOfWeekMask
@@ -74,12 +76,16 @@ import com.tomo.habits.core.domain.HabitEntry
 import com.tomo.habits.core.domain.HabitLogType
 import com.tomo.habits.core.domain.HabitReminder
 import com.tomo.habits.core.domain.ScheduleEvaluator
+import com.tomo.habits.core.ui.components.HabitIconView
 import com.tomo.habits.core.ui.components.TomoCard
 import com.tomo.habits.core.ui.components.TomoPrimaryPillButton
 import com.tomo.habits.core.ui.components.TomoSectionHeader
+import com.tomo.habits.core.ui.components.TomoUiIcons
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
 import com.tomo.habits.core.ui.theme.TomoSansFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
+import com.tomo.habits.feature.focus.FocusTimerService
+import com.tomo.habits.feature.today.localizedScheduleSummary
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -89,13 +95,22 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class CalendarViewMode(val label: String) {
-    DAY("Day"),
-    WEEK("Week"),
-    MONTH("Month")
+private enum class CalendarViewMode {
+    DAY,
+    WEEK,
+    MONTH
+}
+
+private enum class CalendarPermissionUiState {
+    INITIAL,
+    RATIONALE,
+    PERMANENTLY_DENIED
 }
 
 private data class ScheduledHabitItem(
@@ -122,6 +137,8 @@ fun CalendarScreen(
     modifier: Modifier = Modifier
 ) {
     val c = TomoThemeTokens.colors
+    val context = LocalContext.current
+    val locale = Locale.getDefault()
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now() }
 
@@ -129,9 +146,21 @@ fun CalendarScreen(
     var selectedEpochDay by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
     var focusedMonthEpochDay by rememberSaveable { mutableLongStateOf(today.withDayOfMonth(1).toEpochDay()) }
     var showManageSheet by rememberSaveable { mutableStateOf(false) }
+    var hasRequestedPermissionOnce by rememberSaveable { mutableStateOf(false) }
 
     val selectedDate = LocalDate.ofEpochDay(selectedEpochDay)
     val focusedMonth = YearMonth.from(LocalDate.ofEpochDay(focusedMonthEpochDay))
+
+    val activity = remember(context) { context.findActivity() }
+    val shouldShowRationale = !hasCalendarPermission && activity != null &&
+        ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.READ_CALENDAR)
+
+    val permissionUiState = when {
+        hasCalendarPermission -> CalendarPermissionUiState.INITIAL
+        shouldShowRationale -> CalendarPermissionUiState.RATIONALE
+        hasRequestedPermissionOnce -> CalendarPermissionUiState.PERMANENTLY_DENIED
+        else -> CalendarPermissionUiState.INITIAL
+    }
 
     val activeHabits = remember(habits) {
         habits.filter { !it.isArchived }.sortedBy { it.sortOrder }
@@ -158,13 +187,17 @@ fun CalendarScreen(
     }
 
     val headerDate = if (viewMode == CalendarViewMode.MONTH) focusedMonth.atDay(1) else selectedDate
-    val monthYearTitle = remember(headerDate) {
-        headerDate.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+    val monthYearTitle = remember(headerDate, locale) {
+        headerDate.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
     }
     val subtitleText = if (hasCalendarPermission) {
-        "Synced on-device · $visibleCalendarCount ${if (visibleCalendarCount == 1) "calendar" else "calendars"}"
+        if (visibleCalendarCount == 1) {
+            stringResource(R.string.cal_synced_one_calendar)
+        } else {
+            stringResource(R.string.cal_synced_calendars, visibleCalendarCount)
+        }
     } else {
-        "Connect Google Calendar"
+        stringResource(R.string.cal_connect_subtitle)
     }
 
     val selectDate: (LocalDate) -> Unit = { newDate ->
@@ -191,10 +224,11 @@ fun CalendarScreen(
                     fontFamily = TomoSansFamily,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.5).sp,
                     color = c.inkPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -218,16 +252,21 @@ fun CalendarScreen(
                         color = c.recessed,
                         border = BorderStroke(1.dp, c.hairline),
                         shadowElevation = 0.dp,
-                        tonalElevation = 0.dp
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(
-                            text = "Today",
-                            fontFamily = TomoMonoFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = c.inkPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cal_today_btn),
+                                fontFamily = TomoMonoFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.inkPrimary
+                            )
+                        }
                     }
                 }
 
@@ -237,21 +276,22 @@ fun CalendarScreen(
                     color = c.surface,
                     border = BorderStroke(1.dp, c.hairline),
                     shadowElevation = 0.dp,
-                    tonalElevation = 0.dp
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Tune,
-                            contentDescription = "Manage Calendars",
+                            painter = painterResource(id = TomoUiIcons.Tune),
+                            contentDescription = null,
                             tint = c.inkPrimary,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Manage Cal",
+                            text = stringResource(R.string.cal_manage_btn),
                             fontFamily = TomoSansFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -276,7 +316,6 @@ fun CalendarScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Horizontal 7-Day Strip (shown on Day view; Week & Month have their own 7-col grids)
         if (viewMode == CalendarViewMode.DAY) {
             SevenDayStrip(
                 selectedDate = selectedDate,
@@ -289,10 +328,21 @@ fun CalendarScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        // Permission Connect Card when READ_CALENDAR is not granted yet
+        // 3-State READ_CALENDAR Permission Card (Initial -> Rationale -> Permanent Denial -> App Settings)
         if (!hasCalendarPermission) {
             CalendarPermissionCard(
-                onConnect = onRequestCalendarPermission,
+                uiState = permissionUiState,
+                onConnect = {
+                    hasRequestedPermissionOnce = true
+                    onRequestCalendarPermission()
+                },
+                onOpenSettings = {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -361,7 +411,10 @@ fun CalendarScreen(
             onRefreshCalendar = onRefreshCalendar,
             onDismiss = { showManageSheet = false },
             hasCalendarPermission = hasCalendarPermission,
-            onRequestCalendarPermission = onRequestCalendarPermission
+            onRequestCalendarPermission = {
+                hasRequestedPermissionOnce = true
+                onRequestCalendarPermission()
+            }
         )
     }
 }
@@ -389,24 +442,32 @@ private fun CalendarModeSegmentedControl(
         ) {
             CalendarViewMode.entries.forEach { mode ->
                 val active = mode == selected
+                val label = when (mode) {
+                    CalendarViewMode.DAY -> stringResource(R.string.cal_view_day)
+                    CalendarViewMode.WEEK -> stringResource(R.string.cal_view_week)
+                    CalendarViewMode.MONTH -> stringResource(R.string.cal_view_month)
+                }
                 Surface(
                     onClick = { onSelect(mode) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp),
                     shape = RoundedCornerShape(8.dp),
                     color = if (active) c.surface else Color.Transparent,
                     border = if (active) BorderStroke(1.dp, c.hairline) else null,
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp
                 ) {
-                    Text(
-                        text = mode.label,
-                        fontFamily = TomoSansFamily,
-                        fontSize = 13.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) c.inkPrimary else c.inkMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = label,
+                            fontFamily = TomoSansFamily,
+                            fontSize = 13.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) c.inkPrimary else c.inkMuted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -423,6 +484,7 @@ private fun SevenDayStrip(
     modifier: Modifier = Modifier
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val weekStart = remember(selectedDate) {
         selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
@@ -434,21 +496,22 @@ private fun SevenDayStrip(
         modifier = modifier.fillMaxWidth(),
         recessed = false,
         cornerRadius = 12.dp,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Raised to >= 48dp touch target
             IconButton(
                 onClick = { onSelectDate(selectedDate.minusWeeks(1)) },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                    contentDescription = "Previous week",
-                    tint = c.inkMuted,
-                    modifier = Modifier.size(18.dp)
+                    contentDescription = stringResource(R.string.cal_prev_period),
+                    tint = c.inkPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
@@ -465,11 +528,14 @@ private fun SevenDayStrip(
                     }
                     val hasAnyCompletion = completedCount > 0
                     val allDone = dueHabits.isNotEmpty() && completedCount == dueHabits.size
+                    val dayLetter = remember(day, locale) {
+                        day.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
+                    }
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isSelected) c.accent else Color.Transparent)
                             .then(
@@ -479,16 +545,17 @@ private fun SevenDayStrip(
                                     Modifier
                                 }
                             )
-                            .clickable { onSelectDate(day) },
+                            .clickable { onSelectDate(day) }
+                            .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = day.dayOfWeek.name.take(1),
+                            text = dayLetter,
                             fontFamily = TomoMonoFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (isSelected) c.onAccent.copy(alpha = 0.85f) else c.inkMuted
+                            color = if (isSelected) c.onAccent else c.inkMuted
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -520,15 +587,16 @@ private fun SevenDayStrip(
                 }
             }
 
+            // Raised to >= 48dp touch target
             IconButton(
                 onClick = { onSelectDate(selectedDate.plusWeeks(1)) },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = "Next week",
-                    tint = c.inkMuted,
-                    modifier = Modifier.size(18.dp)
+                    contentDescription = stringResource(R.string.cal_next_period),
+                    tint = c.inkPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -537,10 +605,14 @@ private fun SevenDayStrip(
 
 @Composable
 private fun CalendarPermissionCard(
+    uiState: CalendarPermissionUiState,
     onConnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = TomoThemeTokens.colors
+    val isPermanentlyDenied = uiState == CalendarPermissionUiState.PERMANENTLY_DENIED
+
     TomoCard(
         modifier = modifier.fillMaxWidth(),
         recessed = false,
@@ -561,7 +633,7 @@ private fun CalendarPermissionCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Event,
+                        painter = painterResource(id = TomoUiIcons.Calendar),
                         contentDescription = null,
                         tint = c.inkPrimary,
                         modifier = Modifier.size(18.dp)
@@ -569,23 +641,25 @@ private fun CalendarPermissionCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Connect Google Calendar (On-Device)",
+                        text = if (isPermanentlyDenied) {
+                            stringResource(R.string.cal_denied_title)
+                        } else {
+                            stringResource(R.string.cal_connect_title)
+                        },
                         fontFamily = TomoSansFamily,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = c.inkPrimary
                     )
-                    Text(
-                        text = "Read-only CalendarContract · Zero login required",
-                        fontFamily = TomoMonoFamily,
-                        fontSize = 11.sp,
-                        color = c.inkMuted
-                    )
                 }
             }
 
             Text(
-                text = "Display your meetings and classes beside habits so Tomo can highlight free gaps and pause reminders while you are busy.",
+                text = if (isPermanentlyDenied) {
+                    stringResource(R.string.cal_denied_body)
+                } else {
+                    stringResource(R.string.cal_connect_body)
+                },
                 fontFamily = TomoSansFamily,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
@@ -593,9 +667,15 @@ private fun CalendarPermissionCard(
             )
 
             TomoPrimaryPillButton(
-                text = "Connect Calendar",
-                onClick = onConnect,
-                modifier = Modifier.fillMaxWidth()
+                text = if (isPermanentlyDenied) {
+                    stringResource(R.string.cal_open_settings)
+                } else {
+                    stringResource(R.string.cal_connect_cta)
+                },
+                onClick = if (isPermanentlyDenied) onOpenSettings else onConnect,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             )
         }
     }
@@ -615,6 +695,8 @@ private fun DayTimelineView(
     onOpenHabitDetail: (Long) -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val context = LocalContext.current
+    val locale = Locale.getDefault()
     val isToday = date == today
     val nowTime = LocalTime.now(zone)
     val nowMillis = System.currentTimeMillis()
@@ -687,6 +769,7 @@ private fun DayTimelineView(
             Instant.ofEpochMilli(gap.startMillis).atZone(zone).hour.coerceIn(6, 23)
         }
     }
+    val dateFmt = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -696,7 +779,8 @@ private fun DayTimelineView(
         if (nextActiveGap != null) {
             item(key = "next_gap_banner", contentType = "banner") {
                 val rangeLabel = formatTimeRange(nextActiveGap.startMillis, nextActiveGap.endMillis, clockFormat, zone)
-                val bgTint = if (c.isDark) c.accent.copy(alpha = 0.14f) else Color(0xFFFBEAE6)
+                val durLabel = FocusTimerService.formatDurationLocalized(context, nextActiveGap.durationMinutes)
+                val bgTint = if (c.isDark) c.recessed else Color(0xFFFBEAE6)
                 val fgTint = if (c.isDark) c.accent else Color(0xFF7D210E)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -713,19 +797,17 @@ private fun DayTimelineView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ACTIVE / NEXT FREE GAP · ${nextActiveGap.durationMinutes}M",
+                                text = "${stringResource(R.string.cal_free_gap).uppercase()} · $durLabel",
                                 fontFamily = TomoMonoFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = fgTint
                             )
                             Text(
-                                text = buildString {
-                                    append(rangeLabel)
-                                    if (!nextActiveGap.nextEventTitle.isNullOrBlank()) {
-                                        append(" · before ")
-                                        append(nextActiveGap.nextEventTitle)
-                                    }
+                                text = if (!nextActiveGap.nextEventTitle.isNullOrBlank()) {
+                                    stringResource(R.string.cal_free_gap_before, rangeLabel, nextActiveGap.nextEventTitle)
+                                } else {
+                                    rangeLabel
                                 },
                                 fontFamily = TomoSansFamily,
                                 fontSize = 12.sp,
@@ -743,13 +825,19 @@ private fun DayTimelineView(
             item(key = "all_day_and_anytime", contentType = "summary") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (allDayEvents.isNotEmpty()) {
-                        TomoSectionHeader(title = "All-Day Events")
+                        TomoSectionHeader(
+                            title = stringResource(R.string.cal_all_day_events),
+                            modifier = Modifier.semantics { heading() }
+                        )
                         allDayEvents.forEach { ev ->
                             RecessedCalendarEventCard(event = ev, clockFormat = clockFormat, zone = zone)
                         }
                     }
                     if (anytimeHabits.isNotEmpty()) {
-                        TomoSectionHeader(title = "Anytime Habits")
+                        TomoSectionHeader(
+                            title = stringResource(R.string.cal_anytime_habits),
+                            modifier = Modifier.semantics { heading() }
+                        )
                         anytimeHabits.forEach { item ->
                             ElevatedHabitScheduleCard(
                                 item = item,
@@ -763,7 +851,10 @@ private fun DayTimelineView(
         }
 
         item(key = "timeline_header", contentType = "section") {
-            TomoSectionHeader(title = "Daily Timeline · ${date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}")
+            TomoSectionHeader(
+                title = stringResource(R.string.cal_daily_timeline, date.format(dateFmt)),
+                modifier = Modifier.semantics { heading() }
+            )
         }
 
         items(
@@ -868,25 +959,29 @@ private fun TimelineHourRow(
 
 @Composable
 private fun CurrentTimeVermilionLine(accentColor: Color) {
-    Canvas(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(10.dp)
-    ) {
-        val cy = size.height / 2f
-        val dotRadius = 4.dp.toPx()
-        drawCircle(
-            color = accentColor,
-            radius = dotRadius,
-            center = Offset(dotRadius, cy)
-        )
-        drawLine(
-            color = accentColor,
-            start = Offset(dotRadius * 2f, cy),
-            end = Offset(size.width, cy),
-            strokeWidth = 1.5.dp.toPx()
-        )
-    }
+            .drawWithCache {
+                val cy = size.height / 2f
+                val dotRadius = 4.dp.toPx()
+                val strokeWidth = 1.5.dp.toPx()
+                onDrawBehind {
+                    drawCircle(
+                        color = accentColor,
+                        radius = dotRadius,
+                        center = Offset(dotRadius, cy)
+                    )
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(dotRadius * 2f, cy),
+                        end = Offset(size.width, cy),
+                        strokeWidth = strokeWidth
+                    )
+                }
+            }
+    )
 }
 
 @Composable
@@ -896,27 +991,32 @@ private fun FreeGapDashedCard(
     zone: ZoneId
 ) {
     val c = TomoThemeTokens.colors
-    val freeGapBg = if (c.isDark) c.accent.copy(alpha = 0.12f) else Color(0xFFFBEAE6)
+    val context = LocalContext.current
+    val freeGapBg = if (c.isDark) c.recessed else Color(0xFFFBEAE6)
     val freeGapInk = if (c.isDark) c.accent else Color(0xFF7D210E)
     val dashColor = c.accent.copy(alpha = 0.55f)
     val timeLabel = formatTimeRange(gap.startMillis, gap.endMillis, clockFormat, zone)
+    val durLabel = FocusTimerService.formatDurationLocalized(context, gap.durationMinutes)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(freeGapBg)
-            .drawBehind {
+            .drawWithCache {
                 val strokeWidth = 1.dp.toPx()
-                val radius = 10.dp.toPx()
-                drawRoundRect(
-                    color = dashColor,
-                    cornerRadius = CornerRadius(radius, radius),
-                    style = Stroke(
-                        width = strokeWidth,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                    )
+                val radius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                val strokeStyle = Stroke(
+                    width = strokeWidth,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                 )
+                onDrawBehind {
+                    drawRoundRect(
+                        color = dashColor,
+                        cornerRadius = radius,
+                        style = strokeStyle
+                    )
+                }
             }
             .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
@@ -927,19 +1027,17 @@ private fun FreeGapDashedCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "FREE GAP · ${gap.durationMinutes}M",
+                    text = "${stringResource(R.string.cal_free_gap).uppercase()} · $durLabel",
                     fontFamily = TomoMonoFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = freeGapInk
                 )
                 Text(
-                    text = buildString {
-                        append(timeLabel)
-                        if (!gap.nextEventTitle.isNullOrBlank()) {
-                            append(" · before ")
-                            append(gap.nextEventTitle)
-                        }
+                    text = if (!gap.nextEventTitle.isNullOrBlank()) {
+                        stringResource(R.string.cal_free_gap_before, timeLabel, gap.nextEventTitle)
+                    } else {
+                        timeLabel
                     },
                     fontFamily = TomoSansFamily,
                     fontSize = 12.sp,
@@ -960,7 +1058,7 @@ private fun RecessedCalendarEventCard(
 ) {
     val c = TomoThemeTokens.colors
     val timeText = if (event.allDay) {
-        "All day"
+        stringResource(R.string.cal_all_day)
     } else {
         formatTimeRange(event.startMillis, event.endMillis, clockFormat, zone)
     }
@@ -994,7 +1092,7 @@ private fun RecessedCalendarEventCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$timeText · ${event.calendarName} · Read-only",
+                    text = stringResource(R.string.cal_readonly_meta, timeText, event.calendarName),
                     fontFamily = TomoMonoFamily,
                     fontSize = 11.sp,
                     color = c.inkMuted,
@@ -1017,7 +1115,7 @@ private fun ElevatedHabitScheduleCard(
     val isSkipped = item.entry?.status == EntryStatus.SKIPPED
     val timeTag = item.reminder?.let { rem ->
         formatLocalTime(LocalTime.of(rem.hour.coerceIn(0, 23), rem.minute.coerceIn(0, 59)), clockFormat)
-    } ?: "Anytime"
+    } ?: stringResource(R.string.cal_anytime)
 
     val progressTag = when (habit.logType) {
         HabitLogType.COUNTER -> {
@@ -1027,13 +1125,17 @@ private fun ElevatedHabitScheduleCard(
         }
         HabitLogType.MANUAL_NOTE -> {
             if (item.entry != null && item.entry.value > 0.0) {
-                val unitLabel = habit.unit.ifBlank { "logged" }
+                val unitLabel = habit.unit.ifBlank { stringResource(R.string.today_status_logged) }
                 "${item.entry.value.roundToInt()} $unitLabel"
             } else {
-                "Note"
+                stringResource(R.string.habit_log_type_manual)
             }
         }
-        HabitLogType.CHECK -> if (item.isSatisfied) "Done" else ScheduleEvaluator.scheduleSummary(habit)
+        HabitLogType.CHECK -> if (item.isSatisfied) {
+            stringResource(R.string.today_status_done)
+        } else {
+            localizedScheduleSummary(habit)
+        }
     }
 
     TomoCard(
@@ -1056,11 +1158,11 @@ private fun ElevatedHabitScheduleCard(
                     .border(1.dp, c.hairline, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = habitIconVector(habit.iconKey),
+                HabitIconView(
+                    iconKey = habit.iconKey,
                     contentDescription = null,
                     tint = c.inkPrimary,
-                    modifier = Modifier.size(18.dp)
+                    size = 18.dp
                 )
             }
 
@@ -1103,16 +1205,16 @@ private fun ElevatedHabitScheduleCard(
                     if (item.isSatisfied) {
                         Icon(
                             imageVector = Icons.Outlined.Check,
-                            contentDescription = "Done",
+                            contentDescription = null,
                             tint = c.onAccent,
                             modifier = Modifier.size(13.dp)
                         )
                     }
                     Text(
                         text = when {
-                            item.isSatisfied -> "Done"
-                            isSkipped -> "Skipped"
-                            else -> "Due"
+                            item.isSatisfied -> stringResource(R.string.today_status_done)
+                            isSkipped -> stringResource(R.string.today_status_rest_day)
+                            else -> stringResource(R.string.today_status_tap_log)
                         },
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp,
@@ -1143,13 +1245,15 @@ private fun WeekOverviewView(
     onOpenHabitDetail: (Long) -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val weekStart = remember(selectedDate) {
         selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
     val weekDays = remember(weekStart) { (0L..6L).map { weekStart.plusDays(it) } }
     val weekEnd = weekDays.last()
-    val rangeTitle = remember(weekStart, weekEnd) {
-        "${weekStart.format(DateTimeFormatter.ofPattern("MMM d"))} – ${weekEnd.format(DateTimeFormatter.ofPattern("MMM d"))}"
+    val shortFmt = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
+    val rangeTitle = remember(weekStart, weekEnd, shortFmt) {
+        "${weekStart.format(shortFmt)} – ${weekEnd.format(shortFmt)}"
     }
 
     val selectedDayEvents = eventsByDate[selectedDate].orEmpty()
@@ -1180,29 +1284,32 @@ private fun WeekOverviewView(
                             fontFamily = TomoMonoFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = c.inkPrimary
+                            color = c.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             IconButton(
                                 onClick = { onSelectDate(selectedDate.minusWeeks(1)) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                                    contentDescription = "Previous week",
+                                    contentDescription = stringResource(R.string.cal_prev_period),
                                     tint = c.inkPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { onSelectDate(selectedDate.plusWeeks(1)) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                    contentDescription = "Next week",
+                                    contentDescription = stringResource(R.string.cal_next_period),
                                     tint = c.inkPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -1225,6 +1332,9 @@ private fun WeekOverviewView(
                                 )
                             }
                             val density = remember(dayEvs, zone) { computeDayBusyDensity(dayEvs, zone) }
+                            val dayLetter = remember(day, locale) {
+                                day.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
+                            }
 
                             Column(
                                 modifier = Modifier
@@ -1246,7 +1356,7 @@ private fun WeekOverviewView(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = day.dayOfWeek.name.take(1),
+                                    text = dayLetter,
                                     fontFamily = TomoMonoFamily,
                                     fontSize = 10.sp,
                                     color = c.inkMuted
@@ -1271,7 +1381,6 @@ private fun WeekOverviewView(
                                     )
                                 }
 
-                                // Calendar busy density bars (Morning / Afternoon / Evening)
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1296,13 +1405,12 @@ private fun WeekOverviewView(
                                 }
 
                                 Text(
-                                    text = "${dayEvs.size}e",
+                                    text = "${dayEvs.size}",
                                     fontFamily = TomoMonoFamily,
                                     fontSize = 10.sp,
                                     color = c.inkMuted
                                 )
 
-                                // Habit check dots
                                 if (habitStates.isEmpty()) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                 } else {
@@ -1336,13 +1444,13 @@ private fun WeekOverviewView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Bars: AM/PM/EVE busy density",
+                            text = stringResource(R.string.cal_week_bars_legend),
                             fontFamily = TomoMonoFamily,
                             fontSize = 10.sp,
                             color = c.inkMuted
                         )
                         Text(
-                            text = "Dots: Habit checks",
+                            text = stringResource(R.string.cal_week_dots_legend),
                             fontFamily = TomoMonoFamily,
                             fontSize = 10.sp,
                             color = c.inkMuted
@@ -1379,11 +1487,18 @@ private fun MonthGridView(
     onOpenHabitDetail: (Long) -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val locale = Locale.getDefault()
     val firstOfMonth = focusedMonth.atDay(1)
     val startOffset = firstOfMonth.dayOfWeek.value - 1
     val daysInMonth = focusedMonth.lengthOfMonth()
     val totalCells = ((startOffset + daysInMonth + 6) / 7) * 7
     val rowCount = totalCells / 7
+    val monthTitle = remember(focusedMonth, locale) {
+        focusedMonth.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale))
+    }
+    val dayLetters = remember(locale) {
+        DayOfWeek.entries.map { it.getDisplayName(TextStyle.NARROW, locale) }
+    }
 
     val selectedDayEvents = eventsByDate[selectedDate].orEmpty()
     val selectedDayHabits = remember(activeHabits, selectedDate, entriesByHabit, remindersByHabit) {
@@ -1409,40 +1524,40 @@ private fun MonthGridView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = focusedMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                            text = monthTitle,
                             fontFamily = TomoMonoFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = c.inkPrimary
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             IconButton(
                                 onClick = { onShiftMonth(-1) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                                    contentDescription = "Previous month",
+                                    contentDescription = stringResource(R.string.cal_prev_period),
                                     tint = c.inkPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { onShiftMonth(1) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                    contentDescription = "Next month",
+                                    contentDescription = stringResource(R.string.cal_next_period),
                                     tint = c.inkPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
 
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        listOf("M", "T", "W", "T", "F", "S", "S").forEach { dayLetter ->
+                        dayLetters.forEach { dayLetter ->
                             Text(
                                 text = dayLetter,
                                 fontFamily = TomoMonoFamily,
@@ -1487,7 +1602,7 @@ private fun MonthGridView(
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (isSelected) c.accent else Color.Transparent)
                                             .then(
@@ -1575,8 +1690,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selectedDayBreakdownI
     onOpenHabitDetail: (Long) -> Unit
 ) {
     item(key = "selected_day_hdr_${selectedDate.toEpochDay()}", contentType = "section") {
-        val header = selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))
-        TomoSectionHeader(title = header)
+        val locale = Locale.getDefault()
+        val header = selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+        TomoSectionHeader(
+            title = header,
+            modifier = Modifier.semantics { heading() }
+        )
     }
 
     if (selectedDayEvents.isEmpty() && selectedDayHabits.isEmpty()) {
@@ -1589,7 +1708,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selectedDayBreakdownI
                 contentPadding = PaddingValues(16.dp)
             ) {
                 Text(
-                    text = "No events or habits scheduled for this day.",
+                    text = stringResource(R.string.cal_no_events),
                     fontFamily = TomoSansFamily,
                     fontSize = 13.sp,
                     color = c.inkMuted
@@ -1710,7 +1829,7 @@ private fun formatHourTick(hour: Int, clockFormat: ClockFormat): String {
 
 private fun formatLocalTime(time: LocalTime, clockFormat: ClockFormat): String {
     val pattern = if (clockFormat == ClockFormat.H24) "HH:mm" else "h:mm a"
-    return time.format(DateTimeFormatter.ofPattern(pattern))
+    return time.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
 }
 
 private fun formatTimeRange(
@@ -1721,17 +1840,11 @@ private fun formatTimeRange(
 ): String {
     val startTime = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalTime()
     val endTime = Instant.ofEpochMilli(endMillis).atZone(zone).toLocalTime()
-    return "${formatLocalTime(startTime, clockFormat)}–${formatLocalTime(endTime, clockFormat)}"
+    return "\u2066${formatLocalTime(startTime, clockFormat)}–${formatLocalTime(endTime, clockFormat)}\u2069"
 }
 
-private fun habitIconVector(iconKey: String): ImageVector = when (iconKey) {
-    "book", "menu_book" -> Icons.AutoMirrored.Outlined.MenuBook
-    "water_drop" -> Icons.Outlined.WaterDrop
-    "directions_walk" -> Icons.AutoMirrored.Outlined.DirectionsWalk
-    "code" -> Icons.Outlined.Code
-    "fitness_center" -> Icons.Outlined.FitnessCenter
-    "bedtime" -> Icons.Outlined.Bedtime
-    "self_improvement" -> Icons.Outlined.SelfImprovement
-    "edit" -> Icons.Outlined.Edit
-    else -> Icons.Outlined.CheckCircle
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 /**
  * Exponentially Weighted Moving Average (EWMA) Habit Strength engine.
  * S_t = S_{t-1} * m + x_t * (1 - m), where m = 0.5^(sqrt(f) / 13).
- * Forgiving Skip (Rest Day) and non-due days hold S_t = S_{t-1} neutrally.
+ * Forgiving Skip (Rest Day), Vacation/Off Mode paused days, and non-due days hold S_t = S_{t-1} neutrally.
  */
 object HabitStrengthCalculator {
 
@@ -20,19 +20,25 @@ object HabitStrengthCalculator {
     fun computeStrengthPercent(
         habit: Habit,
         entriesByDay: Map<Long, HabitEntry>,
-        asOfDate: LocalDate
+        asOfDate: LocalDate,
+        isPaused: Boolean = false,
+        pausedSinceEpochDay: Long? = null
     ): Int {
         val endEpoch = asOfDate.toEpochDay()
-        val startEpoch = minOf(
-            habit.createdDateEpochDay,
-            entriesByDay.keys.minOrNull() ?: habit.createdDateEpochDay
+        val effectiveCreated = ScheduleEvaluator.effectiveCreatedEpochDay(habit, entriesByDay)
+        if (endEpoch < effectiveCreated) return 0
+
+        val effectivePausedFrom = resolvePausedStartEpochDay(
+            isPaused = isPaused,
+            pausedSinceEpochDay = pausedSinceEpochDay,
+            entriesByDay = entriesByDay,
+            asOfEpochDay = endEpoch
         )
-        if (endEpoch < startEpoch) return 0
 
         val multiplier = decayMultiplier(ScheduleEvaluator.dailyTargetFrequency(habit))
         var score = 0.0
 
-        var day = startEpoch
+        var day = effectiveCreated
         while (day <= endEpoch) {
             val localDate = LocalDate.ofEpochDay(day)
             val entry = entriesByDay[day]
@@ -42,8 +48,13 @@ object HabitStrengthCalculator {
                 continue
             }
 
-            val isDue = ScheduleEvaluator.isDueOn(habit, localDate)
-            val x = completionRatio(habit, entry, localDate, isDue)
+            if (effectivePausedFrom != null && day >= effectivePausedFrom && entry == null) {
+                day++
+                continue
+            }
+
+            val isDue = ScheduleEvaluator.isDueOn(habit, localDate, effectiveCreated)
+            val x = completionRatio(habit, entry, localDate, isDue, effectiveCreated)
             if (x != null) {
                 score = score * multiplier + x * (1.0 - multiplier)
             }
@@ -57,15 +68,21 @@ object HabitStrengthCalculator {
         habit: Habit,
         entriesByDay: Map<Long, HabitEntry>,
         asOfDate: LocalDate,
-        windowDays: Int = 30
+        windowDays: Int = 30,
+        isPaused: Boolean = false,
+        pausedSinceEpochDay: Long? = null
     ): List<Float> {
         val safeWindow = windowDays.coerceAtLeast(1)
         val endEpoch = asOfDate.toEpochDay()
         val windowStartEpoch = endEpoch - (safeWindow - 1)
-        val startEpoch = minOf(
-            habit.createdDateEpochDay,
-            entriesByDay.keys.minOrNull() ?: habit.createdDateEpochDay,
-            windowStartEpoch
+        val effectiveCreated = ScheduleEvaluator.effectiveCreatedEpochDay(habit, entriesByDay)
+        val startEpoch = minOf(effectiveCreated, windowStartEpoch)
+
+        val effectivePausedFrom = resolvePausedStartEpochDay(
+            isPaused = isPaused,
+            pausedSinceEpochDay = pausedSinceEpochDay,
+            entriesByDay = entriesByDay,
+            asOfEpochDay = endEpoch
         )
 
         val multiplier = decayMultiplier(ScheduleEvaluator.dailyTargetFrequency(habit))
@@ -76,9 +93,10 @@ object HabitStrengthCalculator {
         while (day <= endEpoch) {
             val localDate = LocalDate.ofEpochDay(day)
             val entry = entriesByDay[day]
-            if (day >= habit.createdDateEpochDay && entry?.status != EntryStatus.SKIPPED) {
-                val isDue = ScheduleEvaluator.isDueOn(habit, localDate)
-                val x = completionRatio(habit, entry, localDate, isDue)
+            val frozenUnlogged = effectivePausedFrom != null && day >= effectivePausedFrom && entry == null
+            if (day >= effectiveCreated && entry?.status != EntryStatus.SKIPPED && !frozenUnlogged) {
+                val isDue = ScheduleEvaluator.isDueOn(habit, localDate, effectiveCreated)
+                val x = completionRatio(habit, entry, localDate, isDue, effectiveCreated)
                 if (x != null) {
                     score = score * multiplier + x * (1.0 - multiplier)
                 }
@@ -91,13 +109,26 @@ object HabitStrengthCalculator {
         return result
     }
 
+    internal fun resolvePausedStartEpochDay(
+        isPaused: Boolean,
+        pausedSinceEpochDay: Long?,
+        entriesByDay: Map<Long, HabitEntry>,
+        asOfEpochDay: Long
+    ): Long? {
+        if (!isPaused) return null
+        if (pausedSinceEpochDay != null) return pausedSinceEpochDay
+        val lastEntryDay = entriesByDay.keys.maxOrNull()
+        return if (lastEntryDay != null) minOf(lastEntryDay + 1L, asOfEpochDay) else asOfEpochDay
+    }
+
     private fun completionRatio(
         habit: Habit,
         entry: HabitEntry?,
         date: LocalDate,
-        isDue: Boolean
+        isDue: Boolean,
+        effectiveCreatedEpochDay: Long
     ): Double? {
-        if (date.toEpochDay() < habit.createdDateEpochDay && entry == null) return null
+        if (date.toEpochDay() < effectiveCreatedEpochDay && entry == null) return null
 
         return when (habit.logType) {
             HabitLogType.CHECK -> {

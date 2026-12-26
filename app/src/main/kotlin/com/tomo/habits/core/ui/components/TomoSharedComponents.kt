@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,11 +25,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
+import com.tomo.habits.core.ui.theme.TomoSansFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
 
 /**
@@ -95,22 +99,22 @@ fun TomoIcon4Emblem(
         val radius = diameter / 2f
         val tickLen = radius * 0.22f
 
-        // 3/4 monochrome clock ring (0° = 3 o'clock clockwise 270° to 12 o'clock)
+        // 3/4 monochrome clock ring extending flush over 12 & 3 o'clock tick half-widths (zero corner notch)
         drawArc(
             color = ringColor,
-            startAngle = 0f,
-            sweepAngle = 270f,
+            startAngle = -4.6f,
+            sweepAngle = 279.2f,
             useCenter = false,
             topLeft = topLeft,
             size = arcSize,
             style = Stroke(width = stroke, cap = StrokeCap.Butt)
         )
 
-        // Open upper-right quadrant replaced by Swiss/Signal Vermilion time-gap arc
+        // Open upper-right quadrant replaced by Swiss/Signal Vermilion time-gap arc with symmetrical gaps
         drawArc(
             color = accentColor,
-            startAngle = -80f,
-            sweepAngle = 70f,
+            startAngle = -72f,
+            sweepAngle = 54f,
             useCenter = false,
             topLeft = topLeft,
             size = arcSize,
@@ -149,7 +153,7 @@ fun TomoPrimaryPillButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
         shape = CircleShape,
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         colors = ButtonDefaults.buttonColors(
@@ -158,7 +162,12 @@ fun TomoPrimaryPillButton(
         ),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        Text(text = text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(
+            text = text,
+            fontFamily = TomoSansFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp
+        )
     }
 }
 
@@ -173,7 +182,7 @@ fun TomoOutlinePillButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
         shape = CircleShape,
         border = BorderStroke(1.dp, c.hairline),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -182,7 +191,12 @@ fun TomoOutlinePillButton(
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Text(text = text, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        Text(
+            text = text,
+            fontFamily = TomoSansFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp
+        )
     }
 }
 
@@ -196,6 +210,7 @@ fun TomoSectionHeader(
         text = title.uppercase(),
         modifier = modifier
             .fillMaxWidth()
+            .semantics { heading() }
             .padding(vertical = 4.dp),
         color = c.inkMuted,
         fontFamily = TomoMonoFamily,

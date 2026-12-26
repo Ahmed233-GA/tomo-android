@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_background">#121417</color>
+    <color name="widget_surface">#1B1E23</color>
+    <color name="widget_recessed">#2C323B</color>
+    <color name="widget_ink_primary">#F1F3F5</color>
+    <color name="widget_ink_muted">#9AA2AE</color>
+    <color name="widget_accent">#F26444</color>
+    <color name="widget_accent_on_recessed">#FF7B5C</color>
+</resources>

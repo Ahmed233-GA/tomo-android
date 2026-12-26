@@ -10,6 +10,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.tomo.habits.core.cloud.CloudAccountSession
 import com.tomo.habits.core.cloud.CloudSyncConfig
+import com.tomo.habits.core.cloud.CloudTokenStore
+import com.tomo.habits.core.cloud.StoredCloudTokens
+import com.tomo.habits.core.cloud.TokenCryptoStore
 import com.tomo.habits.core.domain.ActiveFocusState
 import com.tomo.habits.core.domain.AppSettings
 import com.tomo.habits.core.domain.ClockFormat
@@ -19,12 +22,20 @@ import com.tomo.habits.core.domain.NotificationMode
 import com.tomo.habits.core.domain.ThemeMode
 import com.tomo.habits.core.domain.TomoNotificationSound
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 
 private val Context.tomoDataStore by preferencesDataStore(name = "tomo_settings")
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(
+    private val context: Context,
+    private val tokenStore: CloudTokenStore = TokenCryptoStore(context)
+) {
+
+    private val encryptedTokensFlow = MutableStateFlow(tokenStore.readTokens())
 
     private object Keys {
         val NOTIFICATION_MODE = stringPreferencesKey("notification_mode")
@@ -42,16 +53,19 @@ class SettingsRepository(private val context: Context) {
         val VISIBLE_CAL_IDS = stringSetPreferencesKey("visible_cal_ids")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CLOCK_FORMAT = stringPreferencesKey("clock_format")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val GLOBAL_VACATION_MODE = booleanPreferencesKey("global_vacation_mode")
+        val VACATION_START_EPOCH_DAY = longPreferencesKey("vacation_start_epoch_day")
         val HAS_ONBOARDED = booleanPreferencesKey("has_onboarded")
         val PROFILE_NAME = stringPreferencesKey("profile_name")
         val PROFILE_EMAIL = stringPreferencesKey("profile_email")
         val IS_OFFLINE_PROFILE = booleanPreferencesKey("is_offline_profile")
 
-        // Supabase Email Cloud Sync session keys (Option B)
+        // BYO-Supabase Email Cloud Sync metadata (tokens live strictly in Android Keystore TokenCryptoStore)
         val CLOUD_EMAIL = stringPreferencesKey("cloud_email")
         val CLOUD_USER_ID = stringPreferencesKey("cloud_user_id")
-        val CLOUD_ACCESS_TOKEN = stringPreferencesKey("cloud_access_token")
-        val CLOUD_REFRESH_TOKEN = stringPreferencesKey("cloud_refresh_token")
+        val LEGACY_CLOUD_ACCESS_TOKEN = stringPreferencesKey("cloud_access_token")
+        val LEGACY_CLOUD_REFRESH_TOKEN = stringPreferencesKey("cloud_refresh_token")
         val CLOUD_SERVER_URL = stringPreferencesKey("cloud_server_url")
         val CLOUD_ANON_KEY = stringPreferencesKey("cloud_anon_key")
         val CLOUD_LAST_SYNCED_MS = longPreferencesKey("cloud_last_synced_ms")
@@ -69,17 +83,21 @@ class SettingsRepository(private val context: Context) {
         val FOCUS_COMPLETED_ROUNDS = intPreferencesKey("focus_completed_rounds")
         val FOCUS_STARTED_WALL_MS = longPreferencesKey("focus_started_wall_ms")
 
-        // Automatic GitHub Releases update tracking
+        // Automatic GitHub Releases update tracking (used by github flavor only)
         val LAST_NOTIFIED_UPDATE_VER = stringPreferencesKey("last_notified_update_ver")
         val DISMISSED_UPDATE_VER = stringPreferencesKey("dismissed_update_ver")
         val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
     }
 
     val settingsFlow: Flow<AppSettings> = context.tomoDataStore.data.map { prefs ->
+        val rawMode = prefs[Keys.NOTIFICATION_MODE]
+        val resolvedMode = when (rawMode) {
+            null, "FULL_SCREEN_FOCUS_CARD" -> NotificationMode.BOTTOM_QUICK_LOG_SHEET
+            else -> runCatching { NotificationMode.valueOf(rawMode) }
+                .getOrDefault(NotificationMode.BOTTOM_QUICK_LOG_SHEET)
+        }
         AppSettings(
-            notificationMode = prefs[Keys.NOTIFICATION_MODE]
-                ?.let { runCatching { NotificationMode.valueOf(it) }.getOrNull() }
-                ?: NotificationMode.BOTTOM_QUICK_LOG_SHEET,
+            notificationMode = resolvedMode,
             notificationSoundId = TomoNotificationSound.fromId(prefs[Keys.NOTIFICATION_SOUND_ID]).id,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
             keepScreenAwakeFocus = prefs[Keys.KEEP_SCREEN_AWAKE_FOCUS] ?: false,
@@ -101,6 +119,9 @@ class SettingsRepository(private val context: Context) {
             clockFormat = prefs[Keys.CLOCK_FORMAT]
                 ?.let { runCatching { ClockFormat.valueOf(it) }.getOrNull() }
                 ?: ClockFormat.H12,
+            appLanguage = normalizeLanguageTag(prefs[Keys.APP_LANGUAGE]),
+            globalVacationMode = prefs[Keys.GLOBAL_VACATION_MODE] ?: false,
+            vacationStartEpochDay = prefs[Keys.VACATION_START_EPOCH_DAY],
             hasCompletedOnboarding = prefs[Keys.HAS_ONBOARDED] ?: false,
             profileName = prefs[Keys.PROFILE_NAME].orEmpty(),
             profileEmail = prefs[Keys.PROFILE_EMAIL].orEmpty(),
@@ -108,12 +129,21 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
-    val cloudSessionFlow: Flow<CloudAccountSession> = context.tomoDataStore.data.map { prefs ->
+    val cloudSessionFlow: Flow<CloudAccountSession> = combine(
+        context.tomoDataStore.data,
+        encryptedTokensFlow
+    ) { prefs, secureTokens ->
+        val accessToken = secureTokens.accessToken.ifBlank {
+            prefs[Keys.LEGACY_CLOUD_ACCESS_TOKEN].orEmpty()
+        }
+        val refreshToken = secureTokens.refreshToken.ifBlank {
+            prefs[Keys.LEGACY_CLOUD_REFRESH_TOKEN].orEmpty()
+        }
         CloudAccountSession(
             email = prefs[Keys.CLOUD_EMAIL].orEmpty(),
             userId = prefs[Keys.CLOUD_USER_ID].orEmpty(),
-            accessToken = prefs[Keys.CLOUD_ACCESS_TOKEN].orEmpty(),
-            refreshToken = prefs[Keys.CLOUD_REFRESH_TOKEN].orEmpty(),
+            accessToken = accessToken,
+            refreshToken = refreshToken,
             serverUrl = prefs[Keys.CLOUD_SERVER_URL]?.takeIf { it.isNotBlank() }
                 ?: CloudSyncConfig.DEFAULT_SUPABASE_URL,
             anonKey = prefs[Keys.CLOUD_ANON_KEY]?.takeIf { it.isNotBlank() }
@@ -139,6 +169,34 @@ class SettingsRepository(private val context: Context) {
             completedRounds = (prefs[Keys.FOCUS_COMPLETED_ROUNDS] ?: 0).coerceAtLeast(0),
             sessionStartedWallMs = prefs[Keys.FOCUS_STARTED_WALL_MS] ?: 0L
         )
+    }
+
+    /**
+     * Migrates any legacy plaintext cloud tokens from DataStore into Android Keystore-backed
+     * [TokenCryptoStore], then purges the legacy plaintext keys from DataStore immediately.
+     * Safe to invoke on every app startup.
+     */
+    suspend fun migrateLegacyPlaintextTokensIfNeeded() {
+        val prefs = context.tomoDataStore.data.first()
+        val legacyAccess = prefs[Keys.LEGACY_CLOUD_ACCESS_TOKEN].orEmpty()
+        val legacyRefresh = prefs[Keys.LEGACY_CLOUD_REFRESH_TOKEN].orEmpty()
+        val hasLegacyKeys = prefs.contains(Keys.LEGACY_CLOUD_ACCESS_TOKEN) ||
+            prefs.contains(Keys.LEGACY_CLOUD_REFRESH_TOKEN)
+
+        if (!hasLegacyKeys) return
+
+        val existingSecure = tokenStore.readTokens()
+        if (existingSecure.accessToken.isBlank() && existingSecure.refreshToken.isBlank() &&
+            (legacyAccess.isNotBlank() || legacyRefresh.isNotBlank())
+        ) {
+            tokenStore.saveTokens(legacyAccess, legacyRefresh)
+            encryptedTokensFlow.value = StoredCloudTokens(legacyAccess, legacyRefresh)
+        }
+
+        context.tomoDataStore.edit {
+            it.remove(Keys.LEGACY_CLOUD_ACCESS_TOKEN)
+            it.remove(Keys.LEGACY_CLOUD_REFRESH_TOKEN)
+        }
     }
 
     suspend fun getSettingsOnce(): AppSettings = settingsFlow.first()
@@ -182,6 +240,65 @@ class SettingsRepository(private val context: Context) {
         context.tomoDataStore.edit {
             it[Keys.FOCUS_SHORT_BREAK_MIN] = shortMinutes.coerceIn(1, 30)
             it[Keys.FOCUS_LONG_BREAK_MIN] = longMinutes.coerceIn(5, 60)
+        }
+    }
+
+    suspend fun setAppLanguage(languageTag: String) {
+        val normalized = normalizeLanguageTag(languageTag)
+        context.tomoDataStore.edit { it[Keys.APP_LANGUAGE] = normalized }
+    }
+
+    suspend fun setGlobalVacationMode(
+        enabled: Boolean,
+        startEpochDay: Long? = LocalDate.now().toEpochDay()
+    ) {
+        context.tomoDataStore.edit {
+            it[Keys.GLOBAL_VACATION_MODE] = enabled
+            if (enabled && startEpochDay != null) {
+                it[Keys.VACATION_START_EPOCH_DAY] = startEpochDay
+            } else {
+                it.remove(Keys.VACATION_START_EPOCH_DAY)
+            }
+        }
+    }
+
+    suspend fun setCustomSupabaseConfig(serverUrl: String, anonKey: String): Result<Unit> = runCatching {
+        val cleanUrl = CloudSyncConfig.normalizeServerUrl(serverUrl)
+        val cleanKey = anonKey.trim()
+        if (cleanUrl.isBlank() && cleanKey.isBlank()) {
+            clearCustomSupabaseConfig()
+            return@runCatching
+        }
+        require(CloudSyncConfig.isValidHttpsServerUrl(cleanUrl)) {
+            "Supabase URL must start with https://"
+        }
+        require(cleanKey.isNotBlank()) {
+            "Supabase publishable key is required"
+        }
+        context.tomoDataStore.edit {
+            it[Keys.CLOUD_SERVER_URL] = cleanUrl
+            it[Keys.CLOUD_ANON_KEY] = cleanKey
+        }
+    }
+
+    suspend fun clearCustomSupabaseConfig() {
+        tokenStore.clearTokens()
+        encryptedTokensFlow.value = StoredCloudTokens()
+        context.tomoDataStore.edit {
+            it.remove(Keys.CLOUD_SERVER_URL)
+            it.remove(Keys.CLOUD_ANON_KEY)
+            it.remove(Keys.CLOUD_EMAIL)
+            it.remove(Keys.CLOUD_USER_ID)
+            it.remove(Keys.LEGACY_CLOUD_ACCESS_TOKEN)
+            it.remove(Keys.LEGACY_CLOUD_REFRESH_TOKEN)
+            it.remove(Keys.CLOUD_LAST_SYNCED_MS)
+            it[Keys.IS_OFFLINE_PROFILE] = true
+        }
+    }
+
+    suspend fun setLastSyncedEpochMs(epochMs: Long) {
+        context.tomoDataStore.edit {
+            it[Keys.CLOUD_LAST_SYNCED_MS] = epochMs.coerceAtLeast(0L)
         }
     }
 
@@ -255,14 +372,17 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun saveCloudSession(session: CloudAccountSession) {
+        tokenStore.saveTokens(session.accessToken, session.refreshToken)
+        encryptedTokensFlow.value = StoredCloudTokens(session.accessToken, session.refreshToken)
+
         context.tomoDataStore.edit {
             it[Keys.CLOUD_EMAIL] = session.email
             it[Keys.CLOUD_USER_ID] = session.userId
-            it[Keys.CLOUD_ACCESS_TOKEN] = session.accessToken
-            it[Keys.CLOUD_REFRESH_TOKEN] = session.refreshToken
-            it[Keys.CLOUD_SERVER_URL] = session.serverUrl
-            it[Keys.CLOUD_ANON_KEY] = session.anonKey
+            it[Keys.CLOUD_SERVER_URL] = CloudSyncConfig.normalizeServerUrl(session.serverUrl)
+            it[Keys.CLOUD_ANON_KEY] = session.anonKey.trim()
             it[Keys.CLOUD_LAST_SYNCED_MS] = session.lastSyncedEpochMs
+            it.remove(Keys.LEGACY_CLOUD_ACCESS_TOKEN)
+            it.remove(Keys.LEGACY_CLOUD_REFRESH_TOKEN)
             if (session.email.isNotBlank()) {
                 it[Keys.PROFILE_EMAIL] = session.email
                 it[Keys.IS_OFFLINE_PROFILE] = false
@@ -271,13 +391,21 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun signOutCloud() {
+        tokenStore.clearTokens()
+        encryptedTokensFlow.value = StoredCloudTokens()
         context.tomoDataStore.edit {
             it.remove(Keys.CLOUD_EMAIL)
             it.remove(Keys.CLOUD_USER_ID)
-            it.remove(Keys.CLOUD_ACCESS_TOKEN)
-            it.remove(Keys.CLOUD_REFRESH_TOKEN)
+            it.remove(Keys.LEGACY_CLOUD_ACCESS_TOKEN)
+            it.remove(Keys.LEGACY_CLOUD_REFRESH_TOKEN)
             it.remove(Keys.CLOUD_LAST_SYNCED_MS)
             it[Keys.IS_OFFLINE_PROFILE] = true
         }
+    }
+
+    private fun normalizeLanguageTag(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        "en" -> "en"
+        "ar" -> "ar"
+        else -> "system"
     }
 }

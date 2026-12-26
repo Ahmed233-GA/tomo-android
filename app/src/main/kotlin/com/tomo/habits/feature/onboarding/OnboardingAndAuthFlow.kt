@@ -1,6 +1,8 @@
 package com.tomo.habits.feature.onboarding
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,9 +36,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,8 +62,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,54 +85,69 @@ import com.tomo.habits.core.data.HabitRepository
 import com.tomo.habits.core.data.SettingsRepository
 import com.tomo.habits.core.ui.components.TomoCard
 import com.tomo.habits.core.ui.components.TomoIcon4Emblem
-import com.tomo.habits.core.ui.components.TomoPrimaryPillButton
+import com.tomo.habits.core.ui.components.TomoUiIcons
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
+import com.tomo.habits.core.ui.theme.TomoSansFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
 import kotlinx.coroutines.launch
 
 private data class OnboardingPageSpec(
-    val stepLabel: String,
+    @param:StringRes val stepLabelRes: Int,
     @param:DrawableRes val imageRes: Int,
-    val imageDescription: String,
-    val title: String,
-    val subtitle: String
+    @param:StringRes val imageDescriptionRes: Int,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val subtitleRes: Int
 )
 
 private val OnboardingPages = listOf(
     OnboardingPageSpec(
-        stepLabel = "01 / 03",
-        imageRes = R.drawable.tomo_onb_1,
-        imageDescription = "Developer checking off daily habits",
-        title = "10-second daily check-ins",
-        subtitle = "Tap once to check off, increment counters with zero typing, and build steady rhythm without guilt."
+        stepLabelRes = R.string.onb_step_1,
+        imageRes = R.drawable.ic_onboarding_rhythm,
+        imageDescriptionRes = R.string.onb_page1_image_desc,
+        titleRes = R.string.onb_page1_title,
+        subtitleRes = R.string.onb_page1_subtitle
     ),
     OnboardingPageSpec(
-        stepLabel = "02 / 03",
-        imageRes = R.drawable.tomo_onb_2,
-        imageDescription = "Developer staying focused during calendar events",
-        title = "Calendar-aware quiet nudges",
-        subtitle = "Tomo reads your device calendar locally, stays quiet during events, and nudges in real free gaps."
+        stepLabelRes = R.string.onb_step_2,
+        imageRes = R.drawable.ic_onboarding_calendar,
+        imageDescriptionRes = R.string.onb_page2_image_desc,
+        titleRes = R.string.onb_page2_title,
+        subtitleRes = R.string.onb_page2_subtitle
     ),
     OnboardingPageSpec(
-        stepLabel = "03 / 03",
-        imageRes = R.drawable.tomo_onb_3,
-        imageDescription = "Developer finishing a calm focus session",
-        title = "Focus timer that auto-logs",
-        subtitle = "Start a calm Pomodoro or stopwatch session inside an open window and auto-log the linked habit."
+        stepLabelRes = R.string.onb_step_3,
+        imageRes = R.drawable.ic_onboarding_focus,
+        imageDescriptionRes = R.string.onb_page3_image_desc,
+        titleRes = R.string.onb_page3_title,
+        subtitleRes = R.string.onb_page3_subtitle
     )
 )
 
 @Composable
 fun OnboardingTourScreen(
+    initialPage: Int = 0,
+    onPageChanged: (Int) -> Unit = {},
+    onSkipToOffline: (() -> Unit)? = null,
     onFinished: () -> Unit
 ) {
     val c = TomoThemeTokens.colors
-    val pagerState = rememberPagerState(pageCount = { OnboardingPages.size })
+    val safeInitial = initialPage.coerceIn(0, OnboardingPages.lastIndex)
+    val pagerState = rememberPagerState(initialPage = safeInitial, pageCount = { OnboardingPages.size })
     val scope = rememberCoroutineScope()
 
     var demoWinLogged by rememberSaveable { mutableStateOf(false) }
     var demoMode2State by rememberSaveable { mutableStateOf("idle") } // idle | done | snoozed
     var demoFocusMinutes by rememberSaveable { mutableIntStateOf(25) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        onPageChanged(pagerState.currentPage)
+    }
+
+    BackHandler(enabled = pagerState.currentPage > 0) {
+        scope.launch {
+            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -132,7 +156,7 @@ fun OnboardingTourScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top header: 01 / 03 counter + Skip
+        // Top header: 01 / 03 counter + fast Skip directly to offline Today
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -141,19 +165,21 @@ fun OnboardingTourScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = OnboardingPages[pagerState.currentPage].stepLabel,
+                text = stringResource(OnboardingPages[pagerState.currentPage].stepLabelRes),
                 fontFamily = TomoMonoFamily,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = c.inkMuted
             )
             TextButton(
-                onClick = onFinished,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                onClick = { (onSkipToOffline ?: onFinished).invoke() },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
                 Text(
-                    text = "Skip",
+                    text = stringResource(R.string.onb_skip),
                     color = c.inkMuted,
+                    fontFamily = TomoSansFamily,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -174,38 +200,36 @@ fun OnboardingTourScreen(
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Pure #FFFFFF borderless editorial hero — never inside a visible gray card or frame
+                // Transparent light/dark adaptive Swiss ink-line hero — zero white slab
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(290.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
-                        .padding(12.dp)
+                        .height(264.dp)
+                        .padding(vertical = 8.dp)
                 ) {
                     Image(
                         painter = painterResource(id = spec.imageRes),
-                        contentDescription = spec.imageDescription,
+                        contentDescription = stringResource(spec.imageDescriptionRes),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(vertical = 10.dp)
+                            .padding(vertical = 18.dp, horizontal = 8.dp)
                     )
 
                     when (page) {
                         0 -> {
                             FloatingTactilePill(
-                                text = "Morning walk",
+                                text = stringResource(R.string.onb_page1_pill_1),
                                 accented = true,
                                 modifier = Modifier.align(Alignment.TopStart)
                             )
                             FloatingTactilePill(
-                                text = "+1 Water",
+                                text = stringResource(R.string.onb_page1_pill_2),
                                 accented = false,
                                 modifier = Modifier.align(Alignment.TopEnd)
                             )
                             FloatingTactilePill(
-                                text = "78% rhythm",
+                                text = stringResource(R.string.onb_page1_pill_3),
                                 accented = false,
                                 modifier = Modifier.align(Alignment.BottomEnd)
                             )
@@ -213,12 +237,12 @@ fun OnboardingTourScreen(
 
                         1 -> {
                             FloatingTactilePill(
-                                text = "In Lecture · Quiet",
+                                text = stringResource(R.string.onb_page2_pill_1),
                                 accented = false,
                                 modifier = Modifier.align(Alignment.TopStart)
                             )
                             FloatingTactilePill(
-                                text = "45m Free Gap · Nudge",
+                                text = stringResource(R.string.onb_page2_pill_2),
                                 accented = true,
                                 modifier = Modifier.align(Alignment.BottomEnd)
                             )
@@ -226,12 +250,12 @@ fun OnboardingTourScreen(
 
                         else -> {
                             FloatingTactilePill(
-                                text = "Book · Auto-logged",
+                                text = stringResource(R.string.onb_page3_pill_1),
                                 accented = true,
                                 modifier = Modifier.align(Alignment.TopStart)
                             )
                             FloatingTactilePill(
-                                text = "Focus · ${demoFocusMinutes}m",
+                                text = stringResource(R.string.onb_page3_pill_2, demoFocusMinutes),
                                 accented = false,
                                 modifier = Modifier.align(Alignment.BottomEnd)
                             )
@@ -241,26 +265,30 @@ fun OnboardingTourScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = spec.title,
+                        text = stringResource(spec.titleRes),
                         color = c.inkPrimary,
+                        fontFamily = TomoSansFamily,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp,
-                        lineHeight = 30.sp
+                        lineHeight = 30.sp,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = spec.subtitle,
+                        text = stringResource(spec.subtitleRes),
                         color = c.inkMuted,
+                        fontFamily = TomoSansFamily,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
                     )
                 }
 
-                // Interactive demo chips per page
+                // Interactive tactile demo chips per page
                 when (page) {
                     0 -> {
                         InteractiveDemoChip(
-                            label = if (demoWinLogged) "Logged your first win ✓" else "Tap to log your first win ✓",
+                            label = stringResource(
+                                if (demoWinLogged) R.string.onb_page1_demo_done else R.string.onb_page1_demo_idle
+                            ),
                             selected = demoWinLogged,
                             onClick = { demoWinLogged = !demoWinLogged }
                         )
@@ -272,14 +300,26 @@ fun OnboardingTourScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InteractiveDemoChip(
-                                label = if (demoMode2State == "done") "Done ✓ Logged" else "Try 1-tap Done ✓",
+                                label = stringResource(
+                                    if (demoMode2State == "done") {
+                                        R.string.onb_page2_demo_done_active
+                                    } else {
+                                        R.string.onb_page2_demo_done_idle
+                                    }
+                                ),
                                 selected = demoMode2State == "done",
                                 onClick = {
                                     demoMode2State = if (demoMode2State == "done") "idle" else "done"
                                 }
                             )
                             InteractiveDemoChip(
-                                label = if (demoMode2State == "snoozed") "Snoozed 20m" else "Snooze",
+                                label = stringResource(
+                                    if (demoMode2State == "snoozed") {
+                                        R.string.onb_page2_demo_snooze_active
+                                    } else {
+                                        R.string.onb_page2_demo_snooze_idle
+                                    }
+                                ),
                                 selected = demoMode2State == "snoozed",
                                 onClick = {
                                     demoMode2State = if (demoMode2State == "snoozed") "idle" else "snoozed"
@@ -295,7 +335,7 @@ fun OnboardingTourScreen(
                         ) {
                             listOf(15, 25, 45, 60).forEach { mins ->
                                 InteractiveDemoChip(
-                                    label = "${mins}m",
+                                    label = stringResource(R.string.common_duration_m, mins),
                                     selected = demoFocusMinutes == mins,
                                     onClick = { demoFocusMinutes = mins }
                                 )
@@ -343,8 +383,7 @@ fun OnboardingTourScreen(
             }
 
             val isLastPage = pagerState.currentPage == OnboardingPages.lastIndex
-            TomoPrimaryPillButton(
-                text = if (isLastPage) "Get Started →" else "Next →",
+            Button(
                 onClick = {
                     if (isLastPage) {
                         onFinished()
@@ -353,8 +392,29 @@ fun OnboardingTourScreen(
                             pagerState.animateScrollToPage(pagerState.currentPage + 1)
                         }
                     }
-                }
-            )
+                },
+                shape = CircleShape,
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = c.accent,
+                    contentColor = c.onAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(if (isLastPage) R.string.onb_get_started else R.string.onb_next),
+                    fontFamily = TomoSansFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
@@ -365,10 +425,18 @@ private fun FloatingTactilePill(
     accented: Boolean,
     modifier: Modifier = Modifier
 ) {
-    // Uses crisp light editorial pill contrast on top of the pure #FFFFFF borderless hero
-    val bg = if (accented) Color(0xFFFBEAE6) else Color(0xFFF4F5F6)
-    val border = if (accented) Color(0xFFC93B1D).copy(alpha = 0.35f) else Color(0xFFD5D9E0)
-    val fg = if (accented) Color(0xFF7D210E) else Color(0xFF141619)
+    val c = TomoThemeTokens.colors
+    val bg = if (accented) {
+        if (c.isDark) Color(0xFF33201B) else Color(0xFFFBEAE6)
+    } else {
+        c.surface
+    }
+    val border = if (accented) c.accent.copy(alpha = 0.42f) else c.hairline
+    val fg = if (accented) {
+        if (c.isDark) c.accent else Color(0xFF7D210E)
+    } else {
+        c.inkPrimary
+    }
 
     Surface(
         modifier = modifier,
@@ -404,10 +472,13 @@ private fun InteractiveDemoChip(
         color = if (selected) c.accent else c.surface,
         border = BorderStroke(1.dp, if (selected) c.accent else c.hairline),
         shadowElevation = 0.dp,
-        tonalElevation = 0.dp
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics { this.selected = selected }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -422,8 +493,8 @@ private fun InteractiveDemoChip(
             Text(
                 text = label,
                 color = if (selected) c.onAccent else c.inkPrimary,
-                fontFamily = TomoMonoFamily,
-                fontSize = 12.sp,
+                fontFamily = TomoSansFamily,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -437,13 +508,19 @@ fun WelcomeSignInScreen(
     cloudSyncManager: EmailCloudSyncManager,
     settingsRepository: SettingsRepository,
     habitRepository: HabitRepository,
+    onRestoreCloudSnapshot: (suspend (String) -> Unit)? = null,
     onEnteredApp: () -> Unit
 ) {
     val c = TomoThemeTokens.colors
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
     var authTab by rememberSaveable { mutableStateOf(AuthTab.SIGN_IN) }
+    var serverUrlInput by rememberSaveable { mutableStateOf("") }
+    var anonKeyInput by rememberSaveable { mutableStateOf("") }
+    var serverLoaded by remember { mutableStateOf(false) }
+
     var nameInput by rememberSaveable { mutableStateOf("") }
     var emailInput by rememberSaveable { mutableStateOf("") }
     var passwordInput by rememberSaveable { mutableStateOf("") }
@@ -453,27 +530,57 @@ fun WelcomeSignInScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(Unit) {
+        val current = settingsRepository.getCloudSessionOnce()
+        if (serverUrlInput.isBlank() && current.serverUrl.isNotBlank()) {
+            serverUrlInput = current.serverUrl
+        }
+        if (anonKeyInput.isBlank() && current.anonKey.isNotBlank()) {
+            anonKeyInput = current.anonKey
+        }
+        serverLoaded = true
+    }
+
     fun submitAuth() {
         focusManager.clearFocus()
         if (isLoading) return
+        val resolvedUrl = serverUrlInput.trim()
+        val resolvedKey = anonKeyInput.trim()
+        if (!resolvedUrl.startsWith("https://") || resolvedKey.isBlank()) {
+            errorMessage = context.getString(R.string.welcome_err_no_server)
+            return
+        }
+
         errorMessage = null
         infoMessage = null
         isLoading = true
 
         scope.launch {
+            settingsRepository.setCustomSupabaseConfig(resolvedUrl, resolvedKey)
             if (authTab == AuthTab.SIGN_IN) {
                 cloudSyncManager.signInWithEmail(
+                    serverUrl = resolvedUrl,
+                    anonKey = resolvedKey,
                     email = emailInput,
                     password = passwordInput
                 ).onSuccess { session ->
                     settingsRepository.saveCloudSession(session)
-                    // Silently restore cloud backup if local profile has no habits yet
+                    // Restore full cloud snapshot (including focus sessions) if local DB has no habits yet
                     if (habitRepository.getAllHabitsOnce().isEmpty()) {
                         cloudSyncManager.downloadBackup(session).onSuccess { rawJson ->
                             runCatching {
-                                val (habits, entries, reminders) = BackupSerializer.importJson(rawJson)
-                                if (habits.isNotEmpty()) {
-                                    habitRepository.replaceAllFromBackup(habits, entries, reminders)
+                                if (onRestoreCloudSnapshot != null) {
+                                    onRestoreCloudSnapshot(rawJson)
+                                } else {
+                                    val restored = BackupSerializer.importSnapshotFull(rawJson)
+                                    if (restored.habits.isNotEmpty() || restored.focusSessions.isNotEmpty()) {
+                                        habitRepository.replaceAllFromBackup(
+                                            habits = restored.habits,
+                                            entries = restored.entries,
+                                            reminders = restored.reminders,
+                                            focusSessions = restored.focusSessions
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -487,16 +594,21 @@ fun WelcomeSignInScreen(
                     onEnteredApp()
                 }.onFailure { err ->
                     isLoading = false
-                    errorMessage = err.message ?: "Could not sign in"
+                    errorMessage = err.message ?: context.getString(R.string.welcome_err_sign_in)
                 }
             } else {
                 cloudSyncManager.signUpWithEmail(
+                    serverUrl = resolvedUrl,
+                    anonKey = resolvedKey,
                     email = emailInput,
                     password = passwordInput
                 ).onSuccess { authResult ->
                     if (authResult.requiresEmailConfirmation) {
                         isLoading = false
-                        infoMessage = "Account created. Check ${authResult.session.email} to confirm, then sign in — or continue offline below."
+                        infoMessage = context.getString(
+                            R.string.welcome_account_created_confirm,
+                            authResult.session.email
+                        )
                         authTab = AuthTab.SIGN_IN
                     } else {
                         settingsRepository.saveCloudSession(authResult.session)
@@ -510,8 +622,42 @@ fun WelcomeSignInScreen(
                     }
                 }.onFailure { err ->
                     isLoading = false
-                    errorMessage = err.message ?: "Could not create account"
+                    errorMessage = err.message ?: context.getString(R.string.welcome_err_create)
                 }
+            }
+        }
+    }
+
+    fun submitForgotPassword() {
+        focusManager.clearFocus()
+        if (isLoading) return
+        val resolvedUrl = serverUrlInput.trim()
+        val resolvedKey = anonKeyInput.trim()
+        val cleanEmail = emailInput.trim()
+        when {
+            !resolvedUrl.startsWith("https://") || resolvedKey.isBlank() -> {
+                errorMessage = context.getString(R.string.welcome_err_no_server)
+                return
+            }
+            !cleanEmail.contains("@") -> {
+                errorMessage = context.getString(R.string.welcome_forgot_enter_email)
+                return
+            }
+        }
+        errorMessage = null
+        infoMessage = null
+        isLoading = true
+        scope.launch {
+            cloudSyncManager.sendPasswordReset(
+                serverUrl = resolvedUrl,
+                anonKey = resolvedKey,
+                email = cleanEmail
+            ).onSuccess {
+                isLoading = false
+                infoMessage = context.getString(R.string.welcome_forgot_sent, cleanEmail)
+            }.onFailure { err ->
+                isLoading = false
+                errorMessage = err.message ?: context.getString(R.string.common_error_generic)
             }
         }
     }
@@ -527,7 +673,7 @@ fun WelcomeSignInScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Framed Hero with TomoIcon4Emblem(size = 56.dp) + 4 left/right micro-badges
+        // Framed Hero with TomoIcon4Emblem(size = 56.dp) + 4 universal tactile micro-badges
         TomoCard(
             cornerRadius = 14.dp,
             contentPadding = PaddingValues(16.dp),
@@ -547,8 +693,8 @@ fun WelcomeSignInScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
-                        HeroMicroBadge(text = "Free gap · 45m", accented = true)
-                        HeroMicroBadge(text = "12-day rhythm", accented = false)
+                        HeroMicroBadge(text = stringResource(R.string.welcome_badge_gap), accented = true)
+                        HeroMicroBadge(text = stringResource(R.string.welcome_badge_rhythm), accented = false)
                     }
 
                     Box(
@@ -566,8 +712,8 @@ fun WelcomeSignInScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.End
                     ) {
-                        HeroMicroBadge(text = "Ahmed · Dev", accented = false)
-                        HeroMicroBadge(text = "+1 Cup · Done", accented = true)
+                        HeroMicroBadge(text = stringResource(R.string.welcome_badge_focus), accented = false)
+                        HeroMicroBadge(text = stringResource(R.string.welcome_badge_done), accented = true)
                     }
                 }
 
@@ -576,15 +722,17 @@ fun WelcomeSignInScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Welcome to Tomo",
+                        text = stringResource(R.string.welcome_title),
                         color = c.inkPrimary,
+                        fontFamily = TomoSansFamily,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.3).sp
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "Sign in to sync encrypted backups across devices, or start locally with zero account.",
+                        text = stringResource(R.string.welcome_subtitle),
                         color = c.inkMuted,
+                        fontFamily = TomoSansFamily,
                         fontSize = 13.sp,
                         lineHeight = 18.sp
                     )
@@ -592,7 +740,53 @@ fun WelcomeSignInScreen(
             }
         }
 
-        // Segmented Sign In | Create Account Card
+        // Prominent Zero-Wall Offline Profile option
+        Surface(
+            onClick = {
+                if (!isLoading) {
+                    scope.launch {
+                        settingsRepository.completeOnboarding(
+                            profileName = nameInput.ifBlank {
+                                context.getString(R.string.welcome_local_profile_default)
+                            },
+                            offline = true
+                        )
+                        onEnteredApp()
+                    }
+                }
+            },
+            shape = CircleShape,
+            color = c.accent,
+            border = BorderStroke(1.dp, c.accent),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.welcome_continue_offline),
+                    color = c.onAccent,
+                    fontFamily = TomoSansFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                    contentDescription = null,
+                    tint = c.onAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        // Optional BYO-Supabase Email Sign In | Create Account Card
         TomoCard(
             cornerRadius = 14.dp,
             contentPadding = PaddingValues(16.dp),
@@ -609,7 +803,7 @@ fun WelcomeSignInScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     SegmentedAuthOption(
-                        label = "Sign In",
+                        label = stringResource(R.string.welcome_tab_sign_in),
                         selected = authTab == AuthTab.SIGN_IN,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -618,7 +812,7 @@ fun WelcomeSignInScreen(
                         }
                     )
                     SegmentedAuthOption(
-                        label = "Create Account",
+                        label = stringResource(R.string.welcome_tab_create),
                         selected = authTab == AuthTab.CREATE_ACCOUNT,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -628,10 +822,69 @@ fun WelcomeSignInScreen(
                     )
                 }
 
+                if (serverLoaded && (serverUrlInput.isBlank() || anonKeyInput.isBlank())) {
+                    Text(
+                        text = stringResource(R.string.welcome_byo_setup_hint),
+                        color = c.inkMuted,
+                        fontFamily = TomoSansFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_cloud_url_label),
+                            color = c.inkMuted,
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 11.sp
+                        )
+                        OutlinedTextField(
+                            value = serverUrlInput,
+                            onValueChange = {
+                                serverUrlInput = it
+                                errorMessage = null
+                            },
+                            placeholder = {
+                                Text(stringResource(R.string.settings_cloud_url_placeholder), color = c.inkMuted)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Uri,
+                                imeAction = ImeAction.Next
+                            ),
+                            colors = authTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_cloud_key_label),
+                            color = c.inkMuted,
+                            fontFamily = TomoMonoFamily,
+                            fontSize = 11.sp
+                        )
+                        OutlinedTextField(
+                            value = anonKeyInput,
+                            onValueChange = {
+                                anonKeyInput = it
+                                errorMessage = null
+                            },
+                            placeholder = {
+                                Text(stringResource(R.string.settings_cloud_key_placeholder), color = c.inkMuted)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            colors = authTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
                 if (authTab == AuthTab.CREATE_ACCOUNT) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Display Name (optional)",
+                            text = stringResource(R.string.welcome_name_label),
                             color = c.inkMuted,
                             fontFamily = TomoMonoFamily,
                             fontSize = 11.sp
@@ -639,7 +892,9 @@ fun WelcomeSignInScreen(
                         OutlinedTextField(
                             value = nameInput,
                             onValueChange = { nameInput = it },
-                            placeholder = { Text("Ahmed", color = c.inkMuted) },
+                            placeholder = {
+                                Text(stringResource(R.string.welcome_name_placeholder), color = c.inkMuted)
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(10.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -651,7 +906,7 @@ fun WelcomeSignInScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Email",
+                        text = stringResource(R.string.welcome_email_label),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
@@ -662,7 +917,9 @@ fun WelcomeSignInScreen(
                             emailInput = it
                             errorMessage = null
                         },
-                        placeholder = { Text("you@example.com", color = c.inkMuted) },
+                        placeholder = {
+                            Text(stringResource(R.string.welcome_email_placeholder), color = c.inkMuted)
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         keyboardOptions = KeyboardOptions(
@@ -676,7 +933,7 @@ fun WelcomeSignInScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Password",
+                        text = stringResource(R.string.welcome_password_label),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
@@ -687,16 +944,34 @@ fun WelcomeSignInScreen(
                             passwordInput = it
                             errorMessage = null
                         },
-                        placeholder = { Text("Minimum 6 characters", color = c.inkMuted) },
+                        placeholder = {
+                            Text(stringResource(R.string.welcome_password_placeholder), color = c.inkMuted)
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        visualTransformation = if (passwordVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
                         trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            IconButton(
+                                onClick = { passwordVisible = !passwordVisible },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
                                 Icon(
-                                    imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                    tint = c.inkMuted
+                                    painter = painterResource(
+                                        id = if (passwordVisible) TomoUiIcons.EyeOff else TomoUiIcons.Eye
+                                    ),
+                                    contentDescription = stringResource(
+                                        if (passwordVisible) {
+                                            R.string.welcome_hide_password
+                                        } else {
+                                            R.string.welcome_show_password
+                                        }
+                                    ),
+                                    tint = c.inkMuted,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         },
@@ -710,10 +985,32 @@ fun WelcomeSignInScreen(
                     )
                 }
 
+                if (authTab == AuthTab.SIGN_IN) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = { submitForgotPassword() },
+                            enabled = !isLoading,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.welcome_forgot_password),
+                                color = c.inkMuted,
+                                fontFamily = TomoSansFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
                 if (errorMessage != null) {
                     Text(
                         text = errorMessage!!,
                         color = c.accent,
+                        fontFamily = TomoSansFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -731,6 +1028,7 @@ fun WelcomeSignInScreen(
                         Text(
                             text = infoMessage!!,
                             color = c.inkPrimary,
+                            fontFamily = TomoSansFamily,
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                             modifier = Modifier.padding(10.dp)
@@ -744,23 +1042,30 @@ fun WelcomeSignInScreen(
                     shape = CircleShape,
                     elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = c.accent,
-                        contentColor = c.onAccent
+                        containerColor = c.inkPrimary,
+                        contentColor = c.surface
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = c.onAccent,
+                            color = c.surface,
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(
-                        text = if (authTab == AuthTab.SIGN_IN) "Sign In with Email" else "Create Cloud Account",
+                        text = stringResource(
+                            if (authTab == AuthTab.SIGN_IN) {
+                                R.string.welcome_sign_in_cta
+                            } else {
+                                R.string.welcome_create_cta
+                            }
+                        ),
+                        fontFamily = TomoSansFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
@@ -768,40 +1073,8 @@ fun WelcomeSignInScreen(
             }
         }
 
-        // Prominent Zero-Wall Offline Profile option
-        Surface(
-            onClick = {
-                if (!isLoading) {
-                    scope.launch {
-                        settingsRepository.completeOnboarding(
-                            profileName = nameInput.ifBlank { "Local Profile" },
-                            offline = true
-                        )
-                        onEnteredApp()
-                    }
-                }
-            },
-            shape = CircleShape,
-            color = c.surface,
-            border = BorderStroke(1.dp, c.hairline),
-            shadowElevation = 0.dp,
-            tonalElevation = 0.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Continue Offline (Local Profile) →",
-                    color = c.inkPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                )
-            }
-        }
-
         Text(
-            text = "All habits, reminders, and Google Calendar reads stay on-device. Cloud sync is optional.",
+            text = stringResource(R.string.welcome_footer_note),
             color = c.inkMuted,
             fontFamily = TomoMonoFamily,
             fontSize = 11.sp,
@@ -816,16 +1089,26 @@ private fun HeroMicroBadge(
     accented: Boolean
 ) {
     val c = TomoThemeTokens.colors
+    val bg = if (accented) {
+        if (c.isDark) Color(0xFF33201B) else Color(0xFFFBEAE6)
+    } else {
+        c.recessed
+    }
+    val fg = if (accented) {
+        if (c.isDark) c.accent else Color(0xFF7D210E)
+    } else {
+        c.inkMuted
+    }
     Surface(
         shape = CircleShape,
-        color = if (accented) c.accent.copy(alpha = 0.12f) else c.recessed,
+        color = bg,
         border = BorderStroke(1.dp, if (accented) c.accent.copy(alpha = 0.4f) else c.hairline),
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Text(
             text = text,
-            color = if (accented) c.accent else c.inkMuted,
+            color = fg,
             fontFamily = TomoMonoFamily,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
@@ -845,6 +1128,7 @@ private fun SegmentedAuthOption(
     val c = TomoThemeTokens.colors
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) c.surface else Color.Transparent)
             .border(
@@ -852,13 +1136,15 @@ private fun SegmentedAuthOption(
                 color = if (selected) c.hairline else Color.Transparent,
                 shape = RoundedCornerShape(8.dp)
             )
-            .clickable(onClick = onClick)
-            .padding(vertical = 9.dp),
+            .semantics { this.selected = selected }
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (selected) c.inkPrimary else c.inkMuted,
+            fontFamily = TomoSansFamily,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
         )

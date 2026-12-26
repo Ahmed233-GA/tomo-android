@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,12 +43,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tomo.habits.R
 import com.tomo.habits.core.ui.theme.TomoMonoFamily
+import com.tomo.habits.core.ui.theme.TomoSansFamily
 import com.tomo.habits.core.ui.theme.TomoThemeTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,29 +65,21 @@ fun HabitIconPickerSheet(
     onDismiss: () -> Unit
 ) {
     val c = TomoThemeTokens.colors
-    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val fullCatalog = remember { HabitIconCatalog.loadFullCatalog(context) }
-    val totalCount = remember { HabitIconCatalog.totalUniqueCount(context) }
+    val allIcons = HabitIconCatalog.allIcons
+    val totalCount = HabitIconCatalog.totalCount
 
     var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("Popular") }
+    var selectedCategory by remember { mutableStateOf("All") }
 
-    val filteredIcons = remember(searchQuery, selectedCategory, fullCatalog) {
+    val filteredIcons = remember(searchQuery, selectedCategory) {
         val q = searchQuery.trim().lowercase()
         if (q.isNotEmpty()) {
-            fullCatalog
-                .asSequence()
-                .filter { it.category != "Popular" }
-                .filter { it.searchTokens.contains(q) }
-                .distinctBy { it.key }
-                .take(180)
-                .toList()
+            allIcons.filter { it.searchTokens.contains(q) }
+        } else if (selectedCategory == "All") {
+            allIcons
         } else {
-            when (selectedCategory) {
-                "All" -> fullCatalog.filter { it.category != "Popular" }
-                else -> fullCatalog.filter { it.category == selectedCategory }
-            }
+            allIcons.filter { it.category == selectedCategory }
         }
     }
 
@@ -96,7 +95,7 @@ fun HabitIconPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.84f)
+                .fillMaxHeight(0.82f)
                 .navigationBarsPadding()
         ) {
             HorizontalDivider(thickness = 1.dp, color = c.hairline)
@@ -114,22 +113,26 @@ fun HabitIconPickerSheet(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Select Habit Icon",
+                            text = stringResource(R.string.habit_icon_picker_title),
                             color = c.inkPrimary,
+                            fontFamily = TomoSansFamily,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "$totalCount+ monochrome vector glyphs",
+                            text = stringResource(R.string.habit_icon_picker_subtitle, totalCount),
                             color = c.inkMuted,
                             fontFamily = TomoMonoFamily,
                             fontSize = 11.sp
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close icon picker",
+                            contentDescription = stringResource(R.string.habit_icon_picker_close),
                             tint = c.inkPrimary
                         )
                     }
@@ -140,8 +143,9 @@ fun HabitIconPickerSheet(
                     onValueChange = { searchQuery = it },
                     placeholder = {
                         Text(
-                            text = "Search $totalCount+ icons (book, water, code, gym...)",
+                            text = stringResource(R.string.habit_icon_picker_search),
                             color = c.inkMuted,
+                            fontFamily = TomoSansFamily,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -159,7 +163,7 @@ fun HabitIconPickerSheet(
                             IconButton(onClick = { searchQuery = "" }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Clear search",
+                                    contentDescription = stringResource(R.string.common_clear_search),
                                     tint = c.inkMuted
                                 )
                             }
@@ -181,32 +185,43 @@ fun HabitIconPickerSheet(
 
                 if (searchQuery.isBlank()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(HabitIconCatalog.categories) { cat ->
-                            val selected = selectedCategory == cat
+                        items(
+                            items = HabitIconCatalog.categories,
+                            key = { it.id }
+                        ) { cat ->
+                            val isSelected = selectedCategory == cat.id
+                            val catLabel = stringResource(cat.labelRes)
                             Surface(
-                                onClick = { selectedCategory = cat },
+                                onClick = { selectedCategory = cat.id },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (selected) c.inkPrimary else c.recessed,
-                                border = BorderStroke(1.dp, if (selected) c.inkPrimary else c.hairline),
+                                color = if (isSelected) c.inkPrimary else c.recessed,
+                                border = BorderStroke(1.dp, if (isSelected) c.inkPrimary else c.hairline),
                                 shadowElevation = 0.dp,
-                                tonalElevation = 0.dp
+                                tonalElevation = 0.dp,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .semantics { selected = isSelected }
                             ) {
-                                Text(
-                                    text = if (cat == "All") "All ($totalCount)" else cat,
-                                    color = if (selected) c.surface else c.inkMuted,
-                                    fontFamily = TomoMonoFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = if (cat.id == "All") "$catLabel ($totalCount)" else catLabel,
+                                        color = if (isSelected) c.surface else c.inkMuted,
+                                        fontFamily = TomoMonoFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 } else {
                     Text(
-                        text = "${filteredIcons.size} matching icons",
+                        text = stringResource(R.string.habit_icon_picker_matching, filteredIcons.size),
                         color = c.inkMuted,
                         fontFamily = TomoMonoFamily,
                         fontSize = 11.sp
@@ -224,37 +239,34 @@ fun HabitIconPickerSheet(
                 ) {
                     items(
                         items = filteredIcons,
-                        key = { "${it.category}_${it.key}" }
+                        key = { it.key },
+                        contentType = { "habit_icon_cell" }
                     ) { item ->
                         val isSelected = selectedIconKey == item.key ||
-                            selectedIconKey == item.materialName
-                        val vector = remember(item.materialName) {
-                            HabitIconCatalog.resolveMaterialVector(item.materialName)
-                        }
-                        if (vector != null) {
-                            Box(
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSelected) c.accent else c.recessed)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isSelected) c.accent else c.hairline,
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    .clickable {
-                                        onSelectIcon(item.key)
-                                        onDismiss()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = vector,
-                                    contentDescription = item.label,
-                                    tint = if (isSelected) c.onAccent else c.inkPrimary,
-                                    modifier = Modifier.size(22.dp)
+                            HabitIconCatalog.resolveIconRes(selectedIconKey) == item.iconRes
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) c.accent else c.recessed)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelected) c.accent else c.hairline,
+                                    shape = RoundedCornerShape(10.dp)
                                 )
-                            }
+                                .semantics { selected = isSelected }
+                                .clickable(role = Role.RadioButton) {
+                                    onSelectIcon(item.key)
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = item.iconRes),
+                                contentDescription = item.label,
+                                tint = if (isSelected) c.onAccent else c.inkPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }

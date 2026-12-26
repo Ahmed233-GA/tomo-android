@@ -1,10 +1,13 @@
 package com.tomo.habits.feature.focus
 
+import com.tomo.habits.core.domain.DurationFormatHelper
 import com.tomo.habits.core.domain.FocusSession
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class TodayFocusSummary(
@@ -57,7 +60,8 @@ object FocusStatsCalculator {
     fun weeklyFocusTrend(
         sessions: List<FocusSession>,
         zoneId: ZoneId = ZoneId.systemDefault(),
-        today: LocalDate = LocalDate.now(zoneId)
+        today: LocalDate = LocalDate.now(zoneId),
+        locale: Locale = Locale.getDefault()
     ): List<DailyFocusBar> {
         val startDay = today.minusDays(6)
         val minutesByDate = HashMap<LocalDate, Int>(7)
@@ -73,7 +77,7 @@ object FocusStatsCalculator {
             val date = startDay.plusDays(offset)
             DailyFocusBar(
                 date = date,
-                dayLabel = shortDayLabel(date.dayOfWeek),
+                dayLabel = shortDayLabel(date.dayOfWeek, locale),
                 minutes = minutesByDate[date] ?: 0,
                 isToday = date == today
             )
@@ -139,16 +143,8 @@ object FocusStatsCalculator {
         )
     }
 
-    fun formatDurationSummary(totalMinutes: Int): String {
-        val safe = totalMinutes.coerceAtLeast(0)
-        val hours = safe / 60
-        val mins = safe % 60
-        return when {
-            hours == 0 -> "${mins}m"
-            mins == 0 -> "${hours}h"
-            else -> "${hours}h ${mins}m"
-        }
-    }
+    fun formatDurationSummary(totalMinutes: Int): String =
+        DurationFormatHelper.formatMinutes(totalMinutes)
 
     private fun sessionDate(session: FocusSession, zoneId: ZoneId): LocalDate {
         return Instant.ofEpochMilli(session.startTimeMillis)
@@ -156,15 +152,8 @@ object FocusStatsCalculator {
             .toLocalDate()
     }
 
-    private fun shortDayLabel(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
-        DayOfWeek.MONDAY -> "Mon"
-        DayOfWeek.TUESDAY -> "Tue"
-        DayOfWeek.WEDNESDAY -> "Wed"
-        DayOfWeek.THURSDAY -> "Thu"
-        DayOfWeek.FRIDAY -> "Fri"
-        DayOfWeek.SATURDAY -> "Sat"
-        DayOfWeek.SUNDAY -> "Sun"
-    }
+    private fun shortDayLabel(dayOfWeek: DayOfWeek, locale: Locale): String =
+        dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
 
     private fun formatTwoHourWindow(startHour: Int, endHour: Int): String {
         val startPeriod = if (startHour % 24 >= 12) "PM" else "AM"
